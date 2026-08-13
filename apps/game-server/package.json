@@ -22,7 +22,8 @@
     "@roguelink/content-schema": "workspace:*",
     "@roguelink/movement": "workspace:*",
     "@roguelink/protocol": "workspace:*",
-    "express": "5.2.1"
+    "express": "5.2.1",
+    "pino": "10.3.1"
   },
   "devDependencies": {
     "@types/express": "5.0.6",

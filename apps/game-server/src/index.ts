@@ -3,19 +3,20 @@ import { PrismaClient } from "@prisma/client";
 import { createApp } from "./app.ts";
 import { createGameServer } from "./game-server.ts";
 import { PrismaAuthStore } from "./auth/prisma-store.ts";
+import { PrismaRunStore } from "./rooms/run-store.ts";
 import { SeatRegistry } from "./rooms/seat-registry.ts";
 import { loadConfig } from "./config.ts";
+import { createLogger } from "./logger.ts";
 
 async function main(): Promise<void> {
   const config = loadConfig();
+  const logger = createLogger(config.nodeEnv);
   let prisma: PrismaClient | undefined;
 
   if (config.databaseUrl) {
     prisma = new PrismaClient();
   } else {
-    console.warn(
-      "[game-server] DATABASE_URL 未配置，认证/房间 REST 接口（/api/v1/sessions|me|rooms）不可用",
-    );
+    logger.warn("DATABASE_URL 未配置，认证/房间 REST 接口（/api/v1/sessions|me|rooms）不可用");
   }
 
   const seatRegistry = new SeatRegistry();
@@ -24,6 +25,7 @@ async function main(): Promise<void> {
   const app = createApp(
     prisma
       ? {
+          logger,
           auth: {
             store: new PrismaAuthStore(prisma),
             cookieName: config.sessionCookieName,
@@ -38,9 +40,10 @@ async function main(): Promise<void> {
               cookieName: config.sessionCookieName,
             },
             createMatchRoomInstance: gameHandle.createMatchRoomInstance,
+            runStore: new PrismaRunStore(prisma),
           },
         }
-      : {},
+      : { logger },
   );
 
   // Colyseus WebSocket 与 REST 共用同一 HTTP 服务（文档 6：REST 与房间同进程）
@@ -49,19 +52,20 @@ async function main(): Promise<void> {
   transport.attachToServer(server);
 
   server.listen(config.port, config.host, () => {
-    console.info(
-      `[game-server] listening on http://${config.host}:${config.port} (env=${config.nodeEnv})`,
+    logger.info(
+      { host: config.host, port: config.port, env: config.nodeEnv },
+      "game-server listening",
     );
   });
 
   function shutdown(signal: NodeJS.Signals): void {
-    console.info(`[game-server] received ${signal}, shutting down`);
+    logger.info({ signal }, "shutting down");
     server.close(() => {
       void (async () => {
         if (prisma) {
           await prisma.$disconnect();
         }
-        console.info("[game-server] closed");
+        logger.info("game-server closed");
         process.exit(0);
       })();
     });

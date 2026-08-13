@@ -16,6 +16,7 @@ import {
   type WorldSimulation,
   type WorldInput,
 } from "./world-simulation.ts";
+import { InMemoryRunStore, type RunStore } from "./run-store.ts";
 
 export interface MatchRoomConfig {
   /** 房间码（REST 建房时作为 Colyseus roomId）；joinOrCreate 快捷流程可为空，由 Colyseus 分配。 */
@@ -24,6 +25,8 @@ export interface MatchRoomConfig {
   idleTimeoutMs?: number;
   /** 房间最大玩家数，默认 4（文档 2.1：2-4 人）。 */
   maxPlayers?: number;
+  /** 对局持久化存储（M4-01：结算写入 runs/reward_grants）。默认内存实现。 */
+  runStore?: RunStore;
 }
 
 /** Room 泛型：state 同步给客户端，metadata 为房间配置，client 为传输层客户端类型。 */
@@ -91,6 +94,12 @@ export class MatchRoom extends Room<MatchRoomSchema> {
   private seed = Math.floor(Math.random() * 0xffffffff);
   /** M3 Boss 是否已出场（每局一次）。 */
   private bossSpawned = false;
+  /** M4-01 对局持久化存储（结算写入；默认内存实现）。 */
+  private runStore!: RunStore;
+  /** M4-01 结算持久化是否已处理完成（含重试）。 */
+  private persistenceDone = false;
+  /** M4-01 对局开始绝对时间（Date.now()，写 runs.started_at）。 */
+  private runStartedAtMs = 0;
 
   override onCreate(options: MatchRoomConfig): void {
     // 房间码作为 roomId（REST 建房流程）；joinOrCreate 等无 code 的快捷流程
@@ -100,6 +109,7 @@ export class MatchRoom extends Room<MatchRoomSchema> {
     }
     this.seatRegistry = options.seatRegistry;
     this.maxClients = options.maxPlayers ?? 4;
+    this.runStore = options.runStore ?? new InMemoryRunStore();
 
     this.logic = new LobbyLogic({
       code: this.roomId,
@@ -397,6 +407,10 @@ export class MatchRoom extends Room<MatchRoomSchema> {
       return;
     }
     this.simulationRunning = true;
+    // 记录对局开始绝对时间（M4-01：持久化 runs.started_at）
+    if (this.runStartedAtMs === 0) {
+      this.runStartedAtMs = Date.now();
+    }
     // 对局开始广播：初始参数 + M3 半随机地图障碍（文档 3.9 记录 seed）
     this.broadcast("game.started", {
       seed: this.seed,
@@ -586,6 +600,66 @@ export class MatchRoom extends Room<MatchRoomSchema> {
     console.info(
       `[match] room ${this.roomId} run ended: ${outcome} after ${Math.round(elapsedMs / 1000)}s`,
     );
+    // M4-01 持久化：异步写入（不阻塞 Tick）；失败保留待重试（文档 8.2）
+    void this.persistRunResult(outcome === "victory" ? "VICTORY" : "DEFEAT", elapsedMs);
+  }
+
+  /** 结算持久化：写入 runs/run_players/reward_grants（文档 8.1/8.2，幂等）。 */
+  private async persistRunResult(outcome: "VICTORY" | "DEFEAT", elapsedMs: number): Promise<void> {
+    if (this.persistenceDone || this.disposed) {
+      return;
+    }
+    const userIdBySession = new Map<string, string>();
+    for (const c of this.clients) {
+      const userData = c.userData as { userId?: string } | undefined;
+      if (userData?.userId) {
+        userIdBySession.set(c.sessionId, userData.userId);
+      }
+    }
+    const worldPlayers = [...this.world.players.values()];
+    try {
+      const result = await this.runStore.persistRun({
+        runId: this.roomId,
+        seed: this.seed,
+        difficulty: "normal",
+        outcome,
+        buildVersion: "v0.2.0-m4",
+        contentVersion: VALIDATED_CONTENT.contentVersion,
+        startedAt: new Date(this.runStartedAtMs || Date.now()),
+        endedAt: new Date(Date.now()),
+        players: worldPlayers.map((p) => ({
+          userId: userIdBySession.get(p.sessionId) ?? p.sessionId,
+          characterId: p.characterId,
+          stats: {
+            kills: p.kills,
+            damageDealt: p.damageDealt,
+            damageTaken: p.damageTaken,
+            level: p.level,
+            downCount: p.downCount,
+            revivesGiven: p.revivesGiven,
+          },
+          rewards: { currency: outcome === "VICTORY" ? 10 : 2 },
+        })),
+      });
+      if (!result.created) {
+        console.info(`[match] room ${this.roomId} settlement idempotent (already persisted)`);
+      } else {
+        console.info(`[match] room ${this.roomId} settlement persisted`);
+      }
+      this.persistenceDone = true;
+    } catch (err) {
+      // 数据库失败：房间保留待重试状态，客户端显示"结算处理中"（文档 8.2）
+      console.error(`[match] room ${this.roomId} settlement persistence failed, will retry`, err);
+      try {
+        await this.runStore.markRunFailed(this.roomId, String(err));
+      } catch (markErr) {
+        console.error(`[match] room ${this.roomId} markRunFailed failed`, markErr);
+      }
+      // 重试一次（幂等保证不会重复发奖）
+      setTimeout(() => {
+        void this.persistRunResult(outcome, elapsedMs);
+      }, 2000);
+    }
   }
 
   /** 把世界敌人同步到 Schema（新增/更新/移除）。 */

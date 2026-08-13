@@ -14,6 +14,13 @@ import type { SessionDeps } from "./auth/session.ts";
 import { originGuard } from "./auth/origin.ts";
 import { securityHeaders } from "./auth/security.ts";
 import type { AuthStore } from "./auth/store.ts";
+import {
+  createRateLimitMiddleware,
+  startPruning,
+  type MemoryRateLimiter,
+} from "./auth/rate-limit.ts";
+import type { AppLogger } from "./logger.ts";
+import type { RunStore } from "./rooms/run-store.ts";
 
 /** 健康检查项结果。后续任务卡在此追加数据库、迁移等检查。 */
 export interface HealthCheck {
@@ -36,12 +43,14 @@ export interface RoomDeps {
   seatRegistry: SeatRegistry;
   session: SessionDeps;
   createMatchRoomInstance: (input: { code: string; maxPlayers: number }) => Promise<void>;
+  /** M4-01 对局持久化存储（传入则房间结算写入数据库；缺省内存实现）。 */
+  runStore?: RunStore;
 }
 
 /** 可注入的依赖，便于测试与后续扩展。 */
 export interface AppDeps {
   checks?: () => HealthCheck[];
-  logger?: Pick<Console, "info" | "warn" | "error">;
+  logger?: Pick<Console, "info" | "warn" | "error"> | AppLogger;
   auth?: AuthDeps;
   rooms?: RoomDeps;
   /**
@@ -50,6 +59,11 @@ export interface AppDeps {
    * 传入后：匹配的 Origin 被允许、OPTIONS 预检直接放行。
    */
   corsOrigins?: string[];
+  /**
+   * M4-01 限流：传入自定义 limiter 可覆盖默认规则；不传则启用默认（REST/建房分级）。
+   * 传 null 关闭限流（测试环境常用）。
+   */
+  rateLimiter?: MemoryRateLimiter | null;
 }
 
 /** CORS 预检允许的请求头（配合 Cookie 鉴权，见文档 11.1）。 */
@@ -85,11 +99,18 @@ export function createApp(deps: AppDeps = {}): Express {
   // 不泄露框架信息
   app.disable("x-powered-by");
 
-  // 安全响应头（文档 11.1）
+  // 安全响应头（文档 11.1；M4-01 含 CSP/HSTS）
   app.use(securityHeaders);
   // 开发 CORS（仅配置了白名单时生效；生产同源默认关闭）
   if (deps.corsOrigins?.length) {
     app.use(corsMiddleware(deps.corsOrigins));
+  }
+  // M4-01 限流（默认开启；测试可传 null 关闭；健康检查自动豁免）
+  if (deps.rateLimiter !== null) {
+    app.use(createRateLimitMiddleware({ limiter: deps.rateLimiter }));
+    if (deps.rateLimiter) {
+      startPruning(deps.rateLimiter);
+    }
   }
   // 限制请求体大小（文档 11.1：限制单消息大小）；须在 matchmaking 之前（路由使用 req.body）
   app.use(express.json({ limit: "16kb" }));
