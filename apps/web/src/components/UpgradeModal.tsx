@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type JSX } from "react";
 import type { EventBridge } from "../bridge/event-bridge.js";
-import type { NetworkClient } from "../net/network.js";
 
 interface UpgradeModalProps {
   bridge: EventBridge;
-  net: NetworkClient | null;
+  /** 选择升级的回调；始终引用最新网络层（GamePage 用 ref 包装，避免 null）。 */
+  chooseUpgrade: (commandId: string, optionId: string) => void;
 }
 
 /**
@@ -12,9 +12,9 @@ interface UpgradeModalProps {
  *
  * 数据来源：场景从服务端 Schema 快照提取本地玩家待选选项，
  * 经 `player:upgrade_options` 事件驱动显示（重连后仍显示，文档 3.7）。
- * 选择发送 `upgrade.choose`（commandId 幂等，服务端判定合法性）。
+ * 选择通过 chooseUpgrade 回调发送 `upgrade.choose`（commandId 幂等，服务端判定合法性）。
  */
-export function UpgradeModal({ bridge, net }: UpgradeModalProps): JSX.Element | null {
+export function UpgradeModal({ bridge, chooseUpgrade }: UpgradeModalProps): JSX.Element | null {
   const [options, setOptions] = useState<string[]>([]);
   const [upgrades, setUpgrades] = useState<Record<string, number>>({});
   const commandSeq = useRef(0);
@@ -23,7 +23,7 @@ export function UpgradeModal({ bridge, net }: UpgradeModalProps): JSX.Element | 
   const choose = (optionId: string): void => {
     commandSeq.current += 1;
     const commandId = `up_${Date.now()}_${commandSeq.current}`;
-    net?.chooseUpgrade(commandId, optionId);
+    chooseUpgrade(commandId, optionId);
   };
   chooseRef.current = choose;
 
@@ -84,7 +84,7 @@ export function UpgradeModal({ bridge, net }: UpgradeModalProps): JSX.Element | 
       >
         <h2 style={{ margin: "0 0 4px", fontSize: 20, color: "#ecf0f1" }}>选择一项升级</h2>
         <p style={{ margin: "0 0 16px", fontSize: 13, color: "#95a5a6" }}>
-          选择期间仅暂停你的移动与攻击，队友不受影响
+          选择期间战斗持续进行，可随时移动与攻击
         </p>
         <div style={{ display: "flex", gap: 12 }}>
           {options.map((id, index) => {

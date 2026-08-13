@@ -574,7 +574,7 @@ describe("WorldSimulation 升级三选一（M2-02）", () => {
     expect(world.chooseUpgrade("s1", "up_damage")).toBe(false);
   });
 
-  it("升级等待期间暂停该玩家移动与攻击（不影响其他玩家）", () => {
+  it("升级等待期间不暂停该玩家移动与攻击（M3-02 调整：升级不停顿）", () => {
     const world = createCombatWorld();
     world.addPlayer("s1", { x: 640, y: 360 });
     world.addPlayer("s2", { x: 300, y: 300 });
@@ -583,12 +583,11 @@ describe("WorldSimulation 升级三选一（M2-02）", () => {
     // s1 触发待选升级
     forceOffer(world, "s1");
     expect(p1.pendingUpgrade).not.toBeNull();
-    // s1 移动输入被忽略（暂停）
+    // s1 移动输入仍生效（不暂停）
     const posBefore = { ...p1.position };
     world.applyInput("s1", { seq: 100000, moveX: 1, moveY: 0, aimX: 1, aimY: 0, buttons: ATTACK });
     world.step();
-    expect(p1.position).toEqual(posBefore);
-    expect(world.projectiles.size).toBe(0); // 攻击也被暂停
+    expect(p1.position.x).toBeGreaterThan(posBefore.x); // 升级期间仍可移动
     // s2 不受影响：仍可移动
     const pos2Before = { ...p2.position };
     world.applyInput("s2", { seq: 200000, moveX: 1, moveY: 0, aimX: 1, aimY: 0, buttons: 0 });
