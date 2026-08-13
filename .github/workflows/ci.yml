@@ -8,9 +8,10 @@ on:
 permissions:
   contents: read
 
+# CI 全部在 GitHub Actions 执行：质量检查 + 镜像构建（与本地 ci:check 对齐）
 jobs:
   quality:
-    name: 安装 → 类型检查 → Lint → 单测 → 构建 → 安全/素材检查
+    name: 类型检查 → Lint → 单测 → 构建 → 安全/素材检查
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -47,11 +48,21 @@ jobs:
       - name: 构建
         run: pnpm build
 
-      - name: 构建 Docker 镜像（web / game-server）
-        run: docker compose build web game-server
-
       - name: 密钥与 .env 检查
         run: bash scripts/ci/check-secrets.sh
 
       - name: 素材登记检查
         run: bash scripts/ci/check-assets.sh
+
+  docker:
+    name: 构建 Docker 镜像（web / game-server）
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # 镜像构建依赖质量检查通过（镜像内容来自同一代码基）
+    needs: quality
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 构建 web 与 game-server 镜像
+        run: docker compose build web game-server

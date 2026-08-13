@@ -51,33 +51,33 @@
 
 客户端 → 服务端（均需校验阶段、身份、频率；一次性命令带 `commandId` 幂等）：
 
-| 事件                     | 关键字段                                                          |
-| ------------------------ | ----------------------------------------------------------------- |
-| `client.loaded`          | `contentVersion`                                                  |
-| `lobby.set_ready`        | `ready`                                                           |
-| `lobby.select_character` | `characterId`                                                     |
-| `lobby.start`            | 无                                                                |
-| `input.frame`            | `seq, moveX, moveY, aimX, aimY, buttons`（见 `InputFrameSchema`） |
-| `client.ping`            | `ts`（客户端时间戳，延迟探测；服务端回显 `server.pong`）          |
-| `upgrade.choose`         | `commandId, optionId`                                             |
-| `active_skill`           | 无（M3：Space 触发主动技能；服务端判定冷却与角色技能）             |
+| 事件                     | 关键字段                                                                |
+| ------------------------ | ----------------------------------------------------------------------- |
+| `client.loaded`          | `contentVersion`                                                        |
+| `lobby.set_ready`        | `ready`                                                                 |
+| `lobby.select_character` | `characterId`                                                           |
+| `lobby.start`            | 无                                                                      |
+| `input.frame`            | `seq, moveX, moveY, aimX, aimY, buttons`（见 `InputFrameSchema`）       |
+| `client.ping`            | `ts`（客户端时间戳，延迟探测；服务端回显 `server.pong`）                |
+| `upgrade.choose`         | `commandId, optionId`                                                   |
+| `active_skill`           | 无（M3：Space 触发主动技能；服务端判定冷却与角色技能）                  |
 | `game.interact`          | `commandId, targetId`（M3：E 救援倒地队友；targetId 可为自身=就近救援） |
-| `social.emote`           | `emoteId`                                                         |
+| `social.emote`           | `emoteId`                                                               |
 
 服务端 → 客户端：
 
-| 事件                 | 关键字段                                                                                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `room.notice`        | `type, playerId?, displayName?`；`type` 含 `phase_changed`                                                                                                   |
-| `game.started`       | `seed, serverTickRate, players[]`（≤4）；M3 增加 `obstacles[]`（半随机地图障碍，种子驱动）                                                                  |
-| `game.fx`            | `fxId, kind, position, payload?`（非关键表现，不承载权威事实）                                                                                               |
-| `game.combat_event`  | `eventId, type, actorId?, targetId?, position?, damage?`；`type ∈ hit/kill/down/revive/player_hit`（M3 增加 `down`、`revive`）                                |
-| `game.upgrade_offer` | 空对象（M2-02：通知该玩家三选一；权威选项在 Schema `players[].pendingUpgradeOptions`）                                                                       |
-| `game.error`         | `code, message, commandId?`                                                                                                                                  |
-| `run.ended`          | `outcome, durationMs, stats`（M2-03：`stats` 含团队 kills/damageDealt/damageTaken/levels/playersAlive 及每人明细；幂等只发一次）                             |
-| `session.replaced`   | 无                                                                                                                                                           |
-| `server.notice`      | `type, message`                                                                                                                                              |
-| `server.pong`        | `ts`（回显客户端 ping 时间戳，供其计算 RTT；`serverTs?` 可选）                                                                                               |
+| 事件                 | 关键字段                                                                                                                         |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `room.notice`        | `type, playerId?, displayName?`；`type` 含 `phase_changed`                                                                       |
+| `game.started`       | `seed, serverTickRate, players[]`（≤4）；M3 增加 `obstacles[]`（半随机地图障碍，种子驱动）                                       |
+| `game.fx`            | `fxId, kind, position, payload?`（非关键表现，不承载权威事实）                                                                   |
+| `game.combat_event`  | `eventId, type, actorId?, targetId?, position?, damage?`；`type ∈ hit/kill/down/revive/player_hit`（M3 增加 `down`、`revive`）   |
+| `game.upgrade_offer` | 空对象（M2-02：通知该玩家三选一；权威选项在 Schema `players[].pendingUpgradeOptions`）                                           |
+| `game.error`         | `code, message, commandId?`                                                                                                      |
+| `run.ended`          | `outcome, durationMs, stats`（M2-03：`stats` 含团队 kills/damageDealt/damageTaken/levels/playersAlive 及每人明细；幂等只发一次） |
+| `session.replaced`   | 无                                                                                                                               |
+| `server.notice`      | `type, message`                                                                                                                  |
+| `server.pong`        | `ts`（回显客户端 ping 时间戳，供其计算 RTT；`serverTs?` 可选）                                                                   |
 
 ## 延迟探测（客户端 → 服务端 → 客户端）
 
