@@ -29,7 +29,7 @@ import type {
   UpgradeConfig,
   WeaponConfig,
 } from "@roguelink/content-schema";
-import { generateMap, circleOverlapsRect, type Obstacle } from "./map-gen.ts";
+import { DEFAULT_MAP_BOUNDS, generateMap, circleOverlapsRect, type Obstacle } from "./map-gen.ts";
 
 /** 世界边界（文档 3.9：固定尺寸开放地图）。 */
 export interface WorldBounds {
@@ -46,6 +46,25 @@ export const PLAYER_RADIUS = 16;
 export function xpForNextLevel(level: number): number {
   const safeLevel = Math.max(0, Math.floor(Number.isFinite(level) ? level : 0));
   return Math.round(10 + 5 * safeLevel + 1.5 * safeLevel * safeLevel);
+}
+
+/** 计算指定环刃在某一权威时刻的轨道位置。 */
+export function orbitBladePosition(
+  center: Vec2,
+  bladeIndex: number,
+  bladeCount: number,
+  elapsedMs: number,
+  radius: number,
+  angularSpeed: number,
+  phaseOffset = 0,
+): Vec2 {
+  const safeCount = Math.max(1, Math.floor(bladeCount));
+  const index = Math.max(0, Math.floor(bladeIndex)) % safeCount;
+  const angle = phaseOffset + (elapsedMs / 1000) * angularSpeed + (Math.PI * 2 * index) / safeCount;
+  return {
+    x: center.x + Math.cos(angle) * radius,
+    y: center.y + Math.sin(angle) * radius,
+  };
 }
 
 /** 升级选项等待超时（毫秒，文档 3.7：12 秒自动选择推荐项）。 */
@@ -166,6 +185,14 @@ export interface WorldProjectile {
   readonly weaponId: string;
   /** 是否已进入返回阶段（回旋刃，M3）。 */
   returning: boolean;
+  /** 环绕飞刃在所属玩家轨道上的稳定序号。 */
+  orbitIndex?: number;
+}
+
+interface OrbitTrackState {
+  phase: number;
+  count: number;
+  radius: number;
 }
 
 /** 客户端输入意图（协议已校验，这里用结构化字段）。 */
@@ -203,6 +230,8 @@ export interface WorldSimulationOptions {
     /** Selectable character pool; character remains the default spawn config. */
     characters?: CharacterConfig[];
     weapon: WeaponConfig;
+    /** 所有可用武器（副武器由升级解锁）。 */
+    weapons?: WeaponConfig[];
     enemy: EnemyConfig;
     /** 敌人类型池（M3：多敌人类型，spawnEnemyOfType 按 id 解析）。 */
     enemies?: EnemyConfig[];
@@ -270,8 +299,13 @@ export const MAX_PROJECTILES = 300;
 export const ENEMY_SPAWN_SAFE_DISTANCE = 260;
 /** 敌人出生间距边界偏移（px）。 */
 export const ENEMY_SPAWN_EDGE_PAD = 40;
+/** 客户端战斗视口尺寸；敌人沿存活玩家的视口外缘生成。 */
+const ENEMY_SPAWN_VIEWPORT = { width: 1280, height: 720 } as const;
 /** 敌人接触伤害判定间隔（ms，避免每 tick 全额扣除）。 */
 const ENEMY_CONTACT_TICK_MS = 500;
+/** 环刃轨道的固定时间步（与权威 tick 50ms 一致）。 */
+const SIMULATION_TICK_MS = 50;
+const ORBITING_BLADE_WEAPON_ID = "weapon_orbiting_blade";
 /** Boss 施法预警窗口（ms，M3-03：施法前同步 casting 状态供客户端圈示，≥500ms 可反应，文档 4.4）。 */
 export const BOSS_CAST_WINDUP_MS = 800;
 
@@ -291,7 +325,7 @@ export function createSeededRng(seed: number): () => number {
 }
 
 export function createWorldSimulation(options: WorldSimulationOptions = {}): WorldSimulation {
-  const bounds: WorldBounds = options.bounds ?? { x: 0, y: 0, width: 1280, height: 720 };
+  const bounds: WorldBounds = options.bounds ?? { ...DEFAULT_MAP_BOUNDS };
   const playerSpeed = options.speed ?? DEFAULT_PLAYER_SPEED;
   const maxPlayers = options.maxPlayers ?? 4;
 
@@ -311,7 +345,7 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
   const rng = createSeededRng(options.seed ?? 1);
 
   // M3 半随机地图（种子驱动，出生区/Boss 区可达，文档 3.9）
-  const { obstacles, config: mapConfig } = generateMap(options.seed ?? 1);
+  const { obstacles, config: mapConfig } = generateMap(options.seed ?? 1, bounds);
 
   let enemySeq = 0;
   let projectileSeq = 0;
@@ -319,6 +353,10 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
   let currentTick = 0;
   // 接触伤害冷却（按敌人 id 记录上次判定 tick 累计时间）
   const contactCooldown = new Map<string, number>();
+  /** 下一次允许命中的 tick：每把环刃对每个敌人独立计时。 */
+  const orbitHitCooldown = new Map<string, number>();
+  /** 每位玩家的连续轨道相位；角速度变化只影响后续推进量。 */
+  const orbitTracks = new Map<string, OrbitTrackState>();
   // 精英词缀引用（按 id）
   const affixById = new Map((content?.affixes ?? []).map((a) => [a.id, a]));
   // 敌人类型引用
@@ -333,6 +371,20 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
   const difficulty = content?.difficulty;
   const boss = content?.boss;
 
+  const clearPlayerOrbit = (sessionId: string): void => {
+    orbitTracks.delete(sessionId);
+    for (const [projectileId, projectile] of projectiles) {
+      if (projectile.ownerId === sessionId && projectile.weaponId === ORBITING_BLADE_WEAPON_ID) {
+        projectiles.delete(projectileId);
+      }
+    }
+    for (const key of orbitHitCooldown.keys()) {
+      if (key.startsWith(`orbit_${sessionId}_`)) {
+        orbitHitCooldown.delete(key);
+      }
+    }
+  };
+
   /** 注册内容：敌人类型池（含默认敌人与 enemies 数组）。 */
   const registerContent = (): void => {
     if (content?.character) {
@@ -343,6 +395,9 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
     }
     if (content?.weapon) {
       weapons.set(content.weapon.id, content.weapon);
+    }
+    for (const weapon of content?.weapons ?? []) {
+      weapons.set(weapon.id, weapon);
     }
     if (content?.enemy) {
       enemyTypes.set(content.enemy.id, content.enemy);
@@ -462,7 +517,19 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
     return player;
   };
 
-  const removePlayer = (sessionId: string): boolean => players.delete(sessionId);
+  const removePlayer = (sessionId: string): boolean => {
+    const removed = players.delete(sessionId);
+    if (!removed) {
+      return false;
+    }
+    for (const [projectileId, projectile] of projectiles) {
+      if (projectile.ownerId === sessionId) {
+        projectiles.delete(projectileId);
+      }
+    }
+    clearPlayerOrbit(sessionId);
+    return true;
+  };
 
   const getPlayer = (sessionId: string): WorldPlayer | undefined => players.get(sessionId);
 
@@ -504,39 +571,78 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
     return true;
   };
 
-  /** 计算敌人出生位置（边缘，避开玩家安全距离）。 */
+  /** 计算敌人出生位置（存活玩家视口外缘，避开玩家安全距离与障碍）。 */
   const pickSpawnEdge = (): Vec2 | undefined => {
-    const edge = Math.floor(rng() * 4);
-    const x = bounds.x + ENEMY_SPAWN_EDGE_PAD + rng() * (bounds.width - ENEMY_SPAWN_EDGE_PAD * 2);
-    const y = bounds.y + ENEMY_SPAWN_EDGE_PAD + rng() * (bounds.height - ENEMY_SPAWN_EDGE_PAD * 2);
-    let pos: Vec2;
-    switch (edge) {
-      case 0:
-        pos = { x, y: bounds.y + ENEMY_SPAWN_EDGE_PAD };
-        break;
-      case 1:
-        pos = { x: bounds.x + bounds.width - ENEMY_SPAWN_EDGE_PAD, y };
-        break;
-      case 2:
-        pos = { x, y: bounds.y + bounds.height - ENEMY_SPAWN_EDGE_PAD };
-        break;
-      default:
-        pos = { x: bounds.x + ENEMY_SPAWN_EDGE_PAD, y };
-        break;
+    const livingPlayers = [...players.values()].filter((player) => player.hp > 0 && !player.downed);
+    if (livingPlayers.length === 0) {
+      return undefined;
     }
-    // 避开障碍（简单重试：撞上障碍则尝试其他边缘）
-    for (const ob of obstacles) {
-      if (circleOverlapsRect(pos, 30, { x: ob.x, y: ob.y, width: ob.width, height: ob.height })) {
-        return undefined;
+
+    const minX = bounds.x + ENEMY_SPAWN_EDGE_PAD;
+    const maxX = bounds.x + bounds.width - ENEMY_SPAWN_EDGE_PAD;
+    const minY = bounds.y + ENEMY_SPAWN_EDGE_PAD;
+    const maxY = bounds.y + bounds.height - ENEMY_SPAWN_EDGE_PAD;
+    const halfWidth = ENEMY_SPAWN_VIEWPORT.width / 2;
+    const halfHeight = ENEMY_SPAWN_VIEWPORT.height / 2;
+
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const anchor = livingPlayers[Math.floor(rng() * livingPlayers.length)]!;
+      const edge = Math.floor(rng() * 4);
+      const horizontalOffset = (rng() * 2 - 1) * halfWidth;
+      const verticalOffset = (rng() * 2 - 1) * halfHeight;
+      let pos: Vec2;
+      switch (edge) {
+        case 0:
+          pos = {
+            x: anchor.position.x + horizontalOffset,
+            y: anchor.position.y - halfHeight - ENEMY_SPAWN_EDGE_PAD,
+          };
+          break;
+        case 1:
+          pos = {
+            x: anchor.position.x + halfWidth + ENEMY_SPAWN_EDGE_PAD,
+            y: anchor.position.y + verticalOffset,
+          };
+          break;
+        case 2:
+          pos = {
+            x: anchor.position.x + horizontalOffset,
+            y: anchor.position.y + halfHeight + ENEMY_SPAWN_EDGE_PAD,
+          };
+          break;
+        default:
+          pos = {
+            x: anchor.position.x - halfWidth - ENEMY_SPAWN_EDGE_PAD,
+            y: anchor.position.y + verticalOffset,
+          };
+          break;
+      }
+
+      pos = {
+        x: Math.min(Math.max(pos.x, minX), maxX),
+        y: Math.min(Math.max(pos.y, minY), maxY),
+      };
+      const overlapsObstacle = obstacles.some((obstacle) =>
+        circleOverlapsRect(pos, 30, {
+          x: obstacle.x,
+          y: obstacle.y,
+          width: obstacle.width,
+          height: obstacle.height,
+        }),
+      );
+      if (overlapsObstacle) {
+        continue;
+      }
+      const tooCloseToPlayer = [...players.values()].some(
+        (player) =>
+          Math.hypot(pos.x - player.position.x, pos.y - player.position.y) <
+          ENEMY_SPAWN_SAFE_DISTANCE,
+      );
+      if (!tooCloseToPlayer) {
+        return pos;
       }
     }
-    for (const player of players.values()) {
-      const d = Math.hypot(pos.x - player.position.x, pos.y - player.position.y);
-      if (d < ENEMY_SPAWN_SAFE_DISTANCE) {
-        return undefined;
-      }
-    }
-    return pos;
+    return undefined;
   };
 
   /**
@@ -615,6 +721,8 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
     enemies.clear();
     projectiles.clear();
     contactCooldown.clear();
+    orbitHitCooldown.clear();
+    orbitTracks.clear();
   };
 
   /** 已选升级的效果合计（每级增量 × 等级）。 */
@@ -638,6 +746,12 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
     hitShieldAbsorb: number;
     critChancePercent: number;
     critMultiplierPercent: number;
+    orbitBladeCount: number;
+    orbitBladeDamage: number;
+    orbitBladeRadius: number;
+    orbitBladeSize: number;
+    orbitBladeSpeed: number;
+    orbitBladeHitCooldownMs: number;
   } => {
     const acc = {
       maxHp: 0,
@@ -657,6 +771,12 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
       hitShieldAbsorb: 0,
       critChancePercent: 0,
       critMultiplierPercent: 0,
+      orbitBladeCount: 0,
+      orbitBladeDamage: 0,
+      orbitBladeRadius: 0,
+      orbitBladeSize: 0,
+      orbitBladeSpeed: 0,
+      orbitBladeHitCooldownMs: 0,
     };
     const upgrades = content?.upgrades ?? [];
     for (const [id, level] of player.upgrades) {
@@ -682,6 +802,12 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
       acc.hitShieldAbsorb += (e.hitShieldAbsorb ?? 0) * level;
       acc.critChancePercent += (e.critChancePercent ?? 0) * level;
       acc.critMultiplierPercent += (e.critMultiplierPercent ?? 0) * level;
+      acc.orbitBladeCount += (e.orbitBladeCount ?? 0) * level;
+      acc.orbitBladeDamage += (e.orbitBladeDamage ?? 0) * level;
+      acc.orbitBladeRadius += (e.orbitBladeRadius ?? 0) * level;
+      acc.orbitBladeSize += (e.orbitBladeSize ?? 0) * level;
+      acc.orbitBladeSpeed += (e.orbitBladeSpeed ?? 0) * level;
+      acc.orbitBladeHitCooldownMs += (e.orbitBladeHitCooldownMs ?? 0) * level;
     }
     return acc;
   };
@@ -742,11 +868,37 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
           return false; // 与已拥有升级互斥
         }
       }
+      // 武器/技能专属升级只进入对应构筑，避免弩玩家抽到无效卡。
+      const tags = new Set(u.tags);
+      if (
+        tags.has("orbit") &&
+        u.id !== "up_orbit_blade" &&
+        (owned.get("up_orbit_blade") ?? 0) < 1
+      ) {
+        return false;
+      }
+      if (tags.has("crossbow") && player.weaponId !== "weapon_crossbow") {
+        return false;
+      }
+      if (tags.has("boomerang") && player.weaponId !== "weapon_boomerang") {
+        return false;
+      }
+      if (tags.has("arcane") && player.weaponId !== "weapon_arcane_pulse") {
+        return false;
+      }
       return true;
     });
     const count = Math.min(3, candidates.length);
     const chosen = new Set<string>();
     const remaining = [...candidates];
+    // 新技能核心在解锁前固定占一个选项，避免常驻副技能因随机池过大而长期不可见。
+    const unlock = remaining.find(
+      (candidate) => candidate.tags.includes("unlock") && (owned.get(candidate.id) ?? 0) === 0,
+    );
+    if (unlock && chosen.size < count) {
+      chosen.add(unlock.id);
+      remaining.splice(remaining.indexOf(unlock), 1);
+    }
     while (chosen.size < count && remaining.length > 0) {
       const pick = pickWeighted(remaining, rng);
       remaining.splice(remaining.indexOf(pick), 1);
@@ -909,6 +1061,7 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
       player.downCount += 1;
       player.reviveProgressMs = 0;
       player.revivingBy = null;
+      clearPlayerOrbit(player.sessionId);
       events.push({ kind: "down", targetId: player.sessionId, position: { ...player.position } });
       return;
     }
@@ -964,6 +1117,152 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
       ownerPlayer.damageDealt += dmg;
     }
     return { crit: isCrit };
+  };
+
+  /** 完成玩家击杀结算，供普通投射物与环刃共用。 */
+  const finishPlayerKill = (
+    enemy: WorldEnemy,
+    ownerPlayer: WorldPlayer,
+    events: CombatEvent[],
+  ): void => {
+    const xp = enemy.xpValue;
+    enemies.delete(enemy.id);
+    contactCooldown.delete(enemy.id);
+    for (const key of orbitHitCooldown.keys()) {
+      if (key.endsWith(`:${enemy.id}`)) {
+        orbitHitCooldown.delete(key);
+      }
+    }
+    ownerPlayer.kills += 1;
+    const heal = getUpgradeEffects(ownerPlayer).killHeal;
+    if (heal > 0 && ownerPlayer.hp > 0) {
+      ownerPlayer.hp = Math.min(ownerPlayer.maxHp, ownerPlayer.hp + heal);
+    }
+    grantTeamXp(xp, ownerPlayer.sessionId, events);
+    events.push({
+      kind: "kill",
+      actorId: ownerPlayer.sessionId,
+      targetId: enemy.id,
+      xp,
+      position: { ...enemy.position },
+    });
+  };
+
+  /** 同步常驻环刃的位置、数量与权威伤害。 */
+  const syncOrbitingBlades = (events: CombatEvent[]): void => {
+    const weapon = weapons.get(ORBITING_BLADE_WEAPON_ID);
+    if (!weapon || weapon.behavior.type !== "orbit") {
+      return;
+    }
+
+    const activeIds = new Set<string>();
+    for (const player of players.values()) {
+      if (player.downed || player.hp <= 0) {
+        orbitTracks.delete(player.sessionId);
+        continue;
+      }
+      const effects = getUpgradeEffects(player);
+      const count = Math.max(0, Math.floor(effects.orbitBladeCount));
+      if (count === 0) {
+        orbitTracks.delete(player.sessionId);
+        continue;
+      }
+      const radius = weapon.behavior.orbitRadius + effects.orbitBladeRadius;
+      const angularSpeed = weapon.behavior.angularSpeed + effects.orbitBladeSpeed;
+      const bladeRadius = weapon.base.projectileRadius + effects.orbitBladeSize;
+      const damage = weapon.base.damage + effects.orbitBladeDamage;
+      const hitIntervalMs = Math.max(
+        150,
+        weapon.behavior.hitIntervalMs + effects.orbitBladeHitCooldownMs,
+      );
+      const cooldownTicks = Math.max(1, Math.ceil(hitIntervalMs / SIMULATION_TICK_MS));
+      const previousTrack = orbitTracks.get(player.sessionId);
+      const topologyChanged =
+        previousTrack === undefined ||
+        previousTrack.count !== count ||
+        previousTrack.radius !== radius;
+      const phase =
+        previousTrack === undefined
+          ? 0
+          : previousTrack.phase + angularSpeed * (SIMULATION_TICK_MS / 1000);
+      orbitTracks.set(player.sessionId, { phase, count, radius });
+
+      for (let index = 0; index < count; index += 1) {
+        const id = `orbit_${player.sessionId}_${index}`;
+        activeIds.add(id);
+        const nextPosition = orbitBladePosition(
+          player.position,
+          index,
+          count,
+          0,
+          radius,
+          angularSpeed,
+          phase,
+        );
+        let blade = projectiles.get(id);
+        if (!blade) {
+          if (projectiles.size >= MAX_PROJECTILES) {
+            const oldestNonOrbit = [...projectiles.entries()].find(
+              ([, projectile]) => projectile.weaponId !== ORBITING_BLADE_WEAPON_ID,
+            );
+            if (!oldestNonOrbit) {
+              continue;
+            }
+            projectiles.delete(oldestNonOrbit[0]);
+          }
+          blade = {
+            id,
+            ownerId: player.sessionId,
+            ownerType: "player",
+            weaponId: ORBITING_BLADE_WEAPON_ID,
+            position: nextPosition,
+            prevPosition: nextPosition,
+            velocity: { x: 0, y: 0 },
+            damage,
+            rangeLeft: Number.POSITIVE_INFINITY,
+            pierceLeft: Number.MAX_SAFE_INTEGER,
+            radius: bladeRadius,
+            returning: false,
+            orbitIndex: index,
+          };
+          projectiles.set(id, blade);
+        } else {
+          blade.prevPosition = topologyChanged ? nextPosition : { ...blade.position };
+          blade.position = nextPosition;
+          blade.damage = damage;
+          blade.radius = bladeRadius;
+        }
+
+        for (const enemy of [...enemies.values()]) {
+          if (
+            enemy.hp <= 0 ||
+            !segmentOverlapsCircle(blade.prevPosition, blade.position, enemy, blade.radius)
+          ) {
+            continue;
+          }
+          const hitKey = `${id}:${enemy.id}`;
+          if (currentTick < (orbitHitCooldown.get(hitKey) ?? 0)) {
+            continue;
+          }
+          orbitHitCooldown.set(hitKey, currentTick + cooldownTicks);
+          damageEnemy(enemy, damage, player, blade, events);
+          if (enemy.hp <= 0) {
+            finishPlayerKill(enemy, player, events);
+          }
+        }
+      }
+    }
+
+    for (const [id, projectile] of projectiles) {
+      if (projectile.weaponId === ORBITING_BLADE_WEAPON_ID && !activeIds.has(id)) {
+        projectiles.delete(id);
+        for (const key of orbitHitCooldown.keys()) {
+          if (key.startsWith(`${id}:`)) {
+            orbitHitCooldown.delete(key);
+          }
+        }
+      }
+    }
   };
 
   /** 经验分配：击杀经验归团队，不按最后一击分配（文档 3.7），存活玩家均分。 */
@@ -1239,6 +1538,10 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
       return;
     }
 
+    if (behavior.type === "orbit") {
+      return;
+    }
+
     // projectile / boomerang 需要瞄准方向
     const aim = normalizeMovement(input.aimX, input.aimY);
     if (aim.x === 0 && aim.y === 0) {
@@ -1258,6 +1561,9 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
     const spreadStep = 0.12;
 
     const spawnOne = (angle: number, returning: boolean): void => {
+      if (projectiles.size >= MAX_PROJECTILES) {
+        return;
+      }
       const id = `p_${projectileSeq++}`;
       // 回旋刃：生命周期由"飞出→返回→回到玩家"控制，不按射程耗尽（M3）
       const isBoomerang = behavior.type === "boomerang";
@@ -1617,6 +1923,9 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
       }
     }
 
+    // 常驻副武器：位置以服务端 tick 为准，命中后不会像普通投射物一样消失。
+    syncOrbitingBlades(events);
+
     // 2. 敌人 AI（按 tick 分摊决策：5-10 次/s，文档 12.1）
     for (const enemy of enemies.values()) {
       if (enemy.typeId === boss?.id) {
@@ -1653,6 +1962,9 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
 
     // 4. 投射物飞行与命中
     for (const projectile of [...projectiles.values()]) {
+      if (projectile.weaponId === ORBITING_BLADE_WEAPON_ID) {
+        continue;
+      }
       const stepPx = (50 / 1000) * Math.hypot(projectile.velocity.x, projectile.velocity.y);
       projectile.rangeLeft -= stepPx;
       if (projectile.rangeLeft <= 0) {
@@ -1727,25 +2039,12 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
           const res = damageEnemy(enemy, projectile.damage, ownerPlayer, projectile, events);
           void res;
           if (enemy.hp <= 0) {
-            // 击杀：经验团队均分 + 击杀统计
-            const xp = enemy.xpValue;
-            enemies.delete(enemy.id);
-            contactCooldown.delete(enemy.id);
             if (ownerPlayer) {
-              ownerPlayer.kills += 1;
-              const heal = getUpgradeEffects(ownerPlayer).killHeal;
-              if (heal > 0 && ownerPlayer.hp > 0) {
-                ownerPlayer.hp = Math.min(ownerPlayer.maxHp, ownerPlayer.hp + heal);
-              }
+              finishPlayerKill(enemy, ownerPlayer, events);
+            } else {
+              enemies.delete(enemy.id);
+              contactCooldown.delete(enemy.id);
             }
-            grantTeamXp(xp, projectile.ownerId, events);
-            events.push({
-              kind: "kill",
-              actorId: projectile.ownerId,
-              targetId: enemy.id,
-              xp,
-              position: { ...enemy.position },
-            });
           }
           if (projectile.pierceLeft > 0) {
             projectile.pierceLeft -= 1;

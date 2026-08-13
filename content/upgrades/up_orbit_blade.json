@@ -1,0 +1,10 @@
+{
+  "id": "up_orbit_blade",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.orbit_blade.name",
+  "descriptionKey": "upgrade.orbit_blade.desc",
+  "maxLevel": 1,
+  "tags": ["skill", "orbit", "unlock"],
+  "weight": 140,
+  "effect": { "orbitBladeCount": 1 }
+}

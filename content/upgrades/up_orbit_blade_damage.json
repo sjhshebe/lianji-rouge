@@ -1,0 +1,11 @@
+{
+  "id": "up_orbit_blade_damage",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.orbit_blade_damage.name",
+  "descriptionKey": "upgrade.orbit_blade_damage.desc",
+  "maxLevel": 4,
+  "prereq": { "upgradeId": "up_orbit_blade", "level": 1 },
+  "tags": ["skill", "orbit"],
+  "weight": 75,
+  "effect": { "orbitBladeDamage": 5 }
+}

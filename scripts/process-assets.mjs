@@ -8,8 +8,8 @@
  *   - apps/web/public/assets/top-down-shooter/ （Web 构建产物引用）
  *
  * 统一规范（与文档 10.3 一致）：
- *   - 命名：sprite_<entity>/projectile_<weapon>/icon_weapon_<weapon>，全部小写下划线；
- *   - 尺寸：Kenney 素材原始尺寸（33-43px 俯视角）直接使用，不做平滑缩放（像素素材禁用平滑缩放）；
+ *   - 命名：sprite_<entity>/projectile_<weapon>/icon_weapon_<weapon>/tile_<surface>，全部小写下划线；
+ *   - 尺寸：Kenney 角色/武器保持原始 10-43px，地图图块保持原始 64px，不做平滑缩放；
  *   - 锚点：Phaser image 默认中心锚点，与服务端 position（实体中心）一致；
  *   - 调色：同一 Kenney 包天然同色板；角色/敌人差异用渲染期 tint + 缩放，不修改原图；
  *   - 幂等：目标文件已存在且 sha256 一致时跳过；可重复运行。
@@ -49,10 +49,16 @@ const ASSET_MAP = {
   "projectile_bolt.png": "PNG/weapon_gun.png",
   "projectile_boomerang.png": "PNG/weapon_machine.png",
   "projectile_pulse.png": "PNG/weapon_silencer.png",
+  "projectile_orbiting_blade.png": "PNG/Tiles/tile_241.png",
   // 武器图标
   "icon_weapon_crossbow.png": "PNG/weapon_gun.png",
   "icon_weapon_boomerang.png": "PNG/weapon_machine.png",
   "icon_weapon_arcane_pulse.png": "PNG/weapon_silencer.png",
+  // 地图：可平铺地表双变体 + 区域变化 + 障碍墙体
+  "tile_ground_grass_a.png": "PNG/Tiles/tile_01.png",
+  "tile_ground_grass_b.png": "PNG/Tiles/tile_02.png",
+  "tile_ground_stone.png": "PNG/Tiles/tile_07.png",
+  "tile_obstacle_brick.png": "PNG/Tiles/tile_42.png",
 };
 
 function sha256(filePath) {

@@ -7,6 +7,7 @@ import {
   CHASER,
   CROSSBOW,
   GUARDIAN,
+  ORBITING_BLADE,
   RANGER,
   SHOOTER,
   SUPPORT,
@@ -17,13 +18,20 @@ import {
   UPGRADE_KILL_HEAL,
   UPGRADE_MAX_HP,
   UPGRADE_MOVE_SPEED,
+  UPGRADE_ORBIT_BLADE,
+  UPGRADE_ORBIT_BLADE_COUNT,
+  UPGRADE_ORBIT_BLADE_DAMAGE,
+  UPGRADE_ORBIT_BLADE_HASTE,
+  UPGRADE_ORBIT_BLADE_REACH,
   UPGRADE_PIERCE,
   UPGRADE_PROJECTILE_SPEED,
 } from "@roguelink/content-schema";
 import {
   createWorldSimulation,
+  orbitBladePosition,
   PLAYER_RADIUS,
   UPGRADE_CHOICE_TIMEOUT_MS,
+  type WorldProjectile,
   type WorldSimulation,
 } from "./world-simulation.ts";
 
@@ -40,6 +48,14 @@ function createWorld(
 }
 
 describe("WorldSimulation 玩家实体", () => {
+  it("未指定边界时使用 3840×2160 大地图", () => {
+    const world = createWorldSimulation();
+    const player = world.addPlayer("s1");
+
+    expect(world.bounds).toEqual({ x: 0, y: 0, width: 3840, height: 2160 });
+    expect(player.position).toEqual({ x: 1920, y: 1080 });
+  });
+
   it("新玩家出生在世界中心（文档 3.9 出生区可达）", () => {
     const world = createWorld();
     const p = world.addPlayer("s1");
@@ -243,7 +259,12 @@ describe("WorldSimulation 断线输入归零（M1-08）", () => {
 
 // ---------- M2-01 战斗系统 ----------
 
-import { ENEMY_SPAWN_SAFE_DISTANCE, xpForNextLevel, MAX_ENEMIES } from "./world-simulation.ts";
+import {
+  ENEMY_SPAWN_SAFE_DISTANCE,
+  xpForNextLevel,
+  MAX_ENEMIES,
+  MAX_PROJECTILES,
+} from "./world-simulation.ts";
 
 /** 创建带内容配置的世界（M2-01 战斗测试）。 */
 function createCombatWorld() {
@@ -439,6 +460,22 @@ describe("WorldSimulation 敌人生成与上限（M2-01）", () => {
     const enemy = [...world.enemies.values()][0]!;
     const dist = Math.hypot(enemy.position.x - 640, enemy.position.y - 360);
     expect(dist).toBeGreaterThanOrEqual(ENEMY_SPAWN_SAFE_DISTANCE - 1);
+  });
+
+  it("大地图敌人在存活玩家视口边缘附近生成", () => {
+    const world = createWorldSimulation({
+      content: { character: RANGER, weapon: CROSSBOW, enemy: CHASER },
+    });
+    const player = world.addPlayer("s1");
+    const enemy = world.spawnEnemy();
+
+    expect(enemy).toBeDefined();
+    const distance = Math.hypot(
+      enemy!.position.x - player.position.x,
+      enemy!.position.y - player.position.y,
+    );
+    expect(distance).toBeGreaterThanOrEqual(ENEMY_SPAWN_SAFE_DISTANCE);
+    expect(distance).toBeLessThanOrEqual(800);
   });
 
   it("达到敌人上限后不再生成", () => {
@@ -1007,5 +1044,243 @@ describe("WorldSimulation M3 奥术脉冲与回旋刃", () => {
     if (projAfter) {
       expect(projAfter.returning).toBe(true);
     }
+  });
+});
+
+describe("WorldSimulation 环绕飞刃副技能", () => {
+  function createOrbitWorld() {
+    return createWorldSimulation({
+      bounds: { x: 0, y: 0, width: 1280, height: 720 },
+      seed: 7,
+      content: {
+        character: RANGER,
+        weapon: CROSSBOW,
+        weapons: [CROSSBOW, ORBITING_BLADE],
+        enemy: CHASER,
+        upgrades: [
+          UPGRADE_ORBIT_BLADE,
+          UPGRADE_ORBIT_BLADE_COUNT,
+          UPGRADE_ORBIT_BLADE_DAMAGE,
+          UPGRADE_ORBIT_BLADE_REACH,
+          UPGRADE_ORBIT_BLADE_HASTE,
+        ],
+      },
+    });
+  }
+
+  it("纯函数让多把飞刃均匀分布并随时间旋转", () => {
+    const center = { x: 200, y: 300 };
+    const first = orbitBladePosition(center, 0, 2, 0, 80, Math.PI);
+    const opposite = orbitBladePosition(center, 1, 2, 0, 80, Math.PI);
+    const quarterTurn = orbitBladePosition(center, 0, 2, 500, 80, Math.PI);
+
+    expect(first).toEqual({ x: 280, y: 300 });
+    expect(opposite.x).toBeCloseTo(120);
+    expect(opposite.y).toBeCloseTo(300);
+    expect(quarterTurn.x).toBeCloseTo(200);
+    expect(quarterTurn.y).toBeCloseTo(380);
+  });
+
+  it("未解锁时核心卡固定可见，专属强化不会提前出现", () => {
+    const world = createOrbitWorld();
+    const player = world.addPlayer("s1", { x: 640, y: 360 });
+    player.exp = player.xpToNext;
+    const enemy = world.spawnEnemyOfType("enemy_chaser", { position: { x: 680, y: 360 } })!;
+    enemy.hp = 1;
+    world.applyInput("s1", attackRight(1, ATTACK));
+    world.step();
+
+    expect(player.pendingUpgrade?.options).toContain("up_orbit_blade");
+    expect(player.pendingUpgrade?.options).not.toContain("up_orbit_blade_count");
+    expect(player.pendingUpgrade?.options).not.toContain("up_orbit_blade_damage");
+  });
+
+  it("选择核心后生成常驻环刃，同时保留连发弩主武器", () => {
+    const world = createOrbitWorld();
+    const player = world.addPlayer("s1", { x: 640, y: 360 });
+    player.upgrades = new Map([["up_orbit_blade", 1]]);
+
+    world.step();
+
+    const blades = [...world.projectiles.values()].filter(
+      (projectile) => projectile.weaponId === "weapon_orbiting_blade",
+    );
+    expect(player.weaponId).toBe("weapon_crossbow");
+    expect(blades).toHaveLength(1);
+    expect(Math.hypot(blades[0]!.position.x - 640, blades[0]!.position.y - 360)).toBeCloseTo(76);
+  });
+
+  it("数量与轨道升级产生可见的数量、半径和尺寸提升", () => {
+    const world = createOrbitWorld();
+    const player = world.addPlayer("s1", { x: 640, y: 360 });
+    player.upgrades = new Map([
+      ["up_orbit_blade", 1],
+      ["up_orbit_blade_count", 2],
+      ["up_orbit_blade_reach", 2],
+    ]);
+
+    world.step();
+
+    const blades = [...world.projectiles.values()].filter(
+      (projectile) => projectile.weaponId === "weapon_orbiting_blade",
+    );
+    expect(blades).toHaveLength(3);
+    expect(blades.every((blade) => blade.radius === 17)).toBe(true);
+    for (const blade of blades) {
+      expect(Math.hypot(blade.position.x - 640, blade.position.y - 360)).toBeCloseTo(104);
+    }
+  });
+
+  it("投射物满载时淘汰最旧普通投射物并补齐环刃", () => {
+    const world = createOrbitWorld();
+    const player = world.addPlayer("s1", { x: 640, y: 360 });
+    player.upgrades = new Map([["up_orbit_blade", 1]]);
+    const projectiles = world.projectiles as Map<string, WorldProjectile>;
+    for (let index = 0; index < MAX_PROJECTILES; index += 1) {
+      const id = `fill_${index}`;
+      projectiles.set(id, {
+        id,
+        ownerId: "s1",
+        ownerType: "player",
+        weaponId: "weapon_crossbow",
+        position: { x: 100, y: 100 },
+        prevPosition: { x: 100, y: 100 },
+        velocity: { x: 0, y: 0 },
+        damage: 1,
+        rangeLeft: 10_000,
+        pierceLeft: 0,
+        radius: 1,
+        returning: false,
+      });
+    }
+
+    world.step();
+
+    expect(world.projectiles).toHaveLength(MAX_PROJECTILES);
+    expect(world.projectiles.has("fill_0")).toBe(false);
+    expect(world.projectiles.has("fill_1")).toBe(true);
+    expect(world.projectiles.has("orbit_s1_0")).toBe(true);
+  });
+
+  it("速度升级从当前相位连续加速而不跳转", () => {
+    const world = createOrbitWorld();
+    const player = world.addPlayer("s1", { x: 640, y: 360 });
+    player.upgrades = new Map([["up_orbit_blade", 1]]);
+    world.step();
+    world.step();
+    player.upgrades = new Map([
+      ["up_orbit_blade", 1],
+      ["up_orbit_blade_haste", 1],
+    ]);
+
+    world.step();
+
+    const blade = world.projectiles.get("orbit_s1_0")!;
+    const angle = Math.atan2(blade.position.y - 360, blade.position.x - 640);
+    expect(angle).toBeCloseTo(2.6 * 0.05 + (2.6 + 0.6) * 0.05);
+  });
+
+  it("数量拓扑改变时不沿旧新刀位连线产生假命中", () => {
+    const world = createOrbitWorld();
+    const player = world.addPlayer("s1", { x: 640, y: 360 });
+    player.upgrades = new Map([
+      ["up_orbit_blade", 1],
+      ["up_orbit_blade_count", 2],
+    ]);
+    world.step();
+    const oldPosition = { ...world.projectiles.get("orbit_s1_1")!.position };
+    const nextPosition = orbitBladePosition(
+      player.position,
+      1,
+      2,
+      0,
+      ORBITING_BLADE.behavior.type === "orbit" ? ORBITING_BLADE.behavior.orbitRadius : 76,
+      0,
+      ORBITING_BLADE.behavior.type === "orbit" ? ORBITING_BLADE.behavior.angularSpeed * 0.05 : 0,
+    );
+    const enemy = world.spawnEnemyOfType("enemy_chaser", {
+      position: {
+        x: (oldPosition.x + nextPosition.x) / 2,
+        y: (oldPosition.y + nextPosition.y) / 2,
+      },
+    })!;
+    enemy.hp = 100;
+    player.upgrades = new Map([
+      ["up_orbit_blade", 1],
+      ["up_orbit_blade_count", 1],
+    ]);
+
+    const events = world.step();
+
+    expect(events.some((event) => event.kind === "hit" && event.targetId === enemy.id)).toBe(false);
+    expect(enemy.hp).toBe(100);
+    expect(world.projectiles.has("orbit_s1_2")).toBe(false);
+  });
+
+  it("倒地与战斗重置会清理轨道相位", () => {
+    const world = createOrbitWorld();
+    const player = world.addPlayer("s1", { x: 640, y: 360 });
+    player.upgrades = new Map([["up_orbit_blade", 1]]);
+    world.step();
+    world.step();
+    player.downed = true;
+    world.step();
+    expect(world.projectiles.has("orbit_s1_0")).toBe(false);
+
+    player.downed = false;
+    player.hp = player.maxHp;
+    world.step();
+    expect(world.projectiles.get("orbit_s1_0")!.position.x).toBeCloseTo(716);
+    expect(world.projectiles.get("orbit_s1_0")!.position.y).toBeCloseTo(360);
+
+    world.step();
+    world.resetCombatEntities();
+    world.step();
+    expect(world.projectiles.get("orbit_s1_0")!.position.x).toBeCloseTo(716);
+    expect(world.projectiles.get("orbit_s1_0")!.position.y).toBeCloseTo(360);
+  });
+
+  it("环刃按独立命中冷却造成伤害，强化后单次伤害明显提升", () => {
+    const world = createOrbitWorld();
+    const player = world.addPlayer("s1", { x: 640, y: 360 });
+    player.upgrades = new Map([
+      ["up_orbit_blade", 1],
+      ["up_orbit_blade_damage", 2],
+    ]);
+    const enemy = world.spawnEnemyOfType("enemy_chaser", { position: { x: 716, y: 360 } })!;
+    enemy.hp = 100;
+
+    const firstEvents = world.step();
+    const firstHit = firstEvents.find((event) => event.kind === "hit");
+    expect(firstHit).toBeDefined();
+    expect((firstHit as { damage: number }).damage).toBeGreaterThanOrEqual(19);
+    const hpAfterFirstHit = enemy.hp;
+
+    for (let tick = 0; tick < 4; tick += 1) {
+      world.step();
+    }
+    expect(enemy.hp).toBe(hpAfterFirstHit);
+  });
+
+  it("环刃击杀累计击杀、经验和伤害，并在玩家移除时清理", () => {
+    const world = createOrbitWorld();
+    const player = world.addPlayer("s1", { x: 640, y: 360 });
+    player.upgrades = new Map([["up_orbit_blade", 1]]);
+    const enemy = world.spawnEnemyOfType("enemy_chaser", { position: { x: 716, y: 360 } })!;
+    enemy.hp = 1;
+
+    const events = world.step();
+    expect(events.some((event) => event.kind === "kill")).toBe(true);
+    expect(player.kills).toBe(1);
+    expect(player.damageDealt).toBe(1);
+    expect(player.exp).toBeGreaterThan(0);
+    expect(world.enemies.has(enemy.id)).toBe(false);
+
+    expect(world.removePlayer("s1")).toBe(true);
+    expect(
+      [...world.projectiles.values()].some(
+        (projectile) => projectile.weaponId === "weapon_orbiting_blade",
+      ),
+    ).toBe(false);
   });
 });

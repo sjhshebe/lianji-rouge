@@ -2,7 +2,17 @@
 import { describe, expect, it } from "vitest";
 import { EventBridge } from "../bridge/event-bridge.js";
 import { createGame } from "./game.js";
-import { MenuScene, WorldScene, WORLD_HEIGHT, WORLD_WIDTH } from "./scenes.js";
+import {
+  cameraBoundsForWorld,
+  DEFAULT_WORLD_BOUNDS,
+  MenuScene,
+  orbitBladeRenderTarget,
+  orbitBladeVisualScale,
+  rotationForAim,
+  WorldScene,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from "./scenes.js";
 
 /**
  * 场景构造级测试（node 环境）：
@@ -13,6 +23,34 @@ describe("场景注册与事件桥契约", () => {
   it("尺寸常量符合任务卡最低目标（1280×720）", () => {
     expect(WORLD_WIDTH).toBe(1280);
     expect(WORLD_HEIGHT).toBe(720);
+    expect(DEFAULT_WORLD_BOUNDS).toEqual({ x: 0, y: 0, width: 3840, height: 2160 });
+  });
+
+  it("玩家素材旋转后始终朝向瞄准向量", () => {
+    expect(rotationForAim(0, -1)).toBeCloseTo(0);
+    expect(rotationForAim(1, 0)).toBeCloseTo(Math.PI / 2);
+    expect(rotationForAim(0, 1)).toBeCloseTo(Math.PI);
+  });
+
+  it("相机滚动范围允许玩家在地图边缘保持居中", () => {
+    expect(cameraBoundsForWorld({ x: 100, y: 200, width: 3840, height: 2160 })).toEqual({
+      x: -540,
+      y: -160,
+      width: 5120,
+      height: 2880,
+    });
+  });
+
+  it("环刃碰撞尺寸升级会映射为受控的视觉尺寸提升", () => {
+    expect(orbitBladeVisualScale(13)).toBeCloseTo(0.62);
+    expect(orbitBladeVisualScale(17)).toBeGreaterThan(orbitBladeVisualScale(13));
+    expect(orbitBladeVisualScale(100)).toBe(0.86);
+  });
+
+  it("环刃使用权威相对偏移锚定到角色当前渲染位置", () => {
+    expect(
+      orbitBladeRenderTarget({ x: 180, y: 260 }, { x: 100, y: 200 }, { x: 142, y: 188 }),
+    ).toEqual({ x: 222, y: 248 });
   });
 
   it("场景实例构造：注入同一事件桥实例，KEY 常量正确", () => {

@@ -129,6 +129,7 @@ export function App(): JSX.Element {
   const [lobbyView, setLobbyView] = useState<LobbyView>(() => (inviteRoomCode ? "join" : "home"));
   const [appView, setAppView] = useState<AppView>("lobby");
   const [roomState, setRoomState] = useState<LobbyState | null>(null);
+  const [soloMode, setSoloMode] = useState(false);
   const [locale, setLocale] = useState<LobbyLocale>(() => readStorage(LOCALE_KEY, "zh", isLocale));
   const [nickname, setNickname] = useState(() => {
     try {
@@ -190,6 +191,7 @@ export function App(): JSX.Element {
       networkRef.current = null;
       clearReconnectState();
       setRoomState(null);
+      setSoloMode(false);
       setAppView("lobby");
       setLobbyView("home");
       setRoomCode("");
@@ -243,6 +245,7 @@ export function App(): JSX.Element {
     networkRef.current = null;
     clearReconnectState();
     setRoomState(null);
+    setSoloMode(false);
     setAppView("lobby");
     setLobbyView("home");
     setRoomCode("");
@@ -276,6 +279,7 @@ export function App(): JSX.Element {
         network.leave();
         if (networkRef.current === network) networkRef.current = null;
         setRoomState(null);
+        setSoloMode(false);
         setAppView("lobby");
         setError(displayError(err, locale));
       } finally {
@@ -289,12 +293,9 @@ export function App(): JSX.Element {
     (name: string): void => {
       const trimmed = name.trim();
       setNickname(trimmed);
+      setSoloMode(true);
       void beginNetworkRoom(async (network) => {
         await network.joinSolo(trimmed);
-        // Solo is the one intentional shortcut: it still uses the authoritative room,
-        // but readiness/start are automatic because there is no second player to coordinate.
-        network.setReady(true);
-        network.startGame();
       });
     },
     [beginNetworkRoom],
@@ -304,6 +305,7 @@ export function App(): JSX.Element {
     ({ nickname: name }: { nickname: string }): void => {
       const trimmed = name.trim();
       setNickname(trimmed);
+      setSoloMode(false);
       void beginNetworkRoom(async (network) => {
         await ensureGuestSession(trimmed);
         const created = await createRoom();
@@ -320,6 +322,7 @@ export function App(): JSX.Element {
       const normalized = normalizeRoomCode(code);
       const trimmed = name.trim();
       setNickname(trimmed);
+      setSoloMode(false);
       void beginNetworkRoom(async (network) => {
         const info = await getRoomInfo(normalized);
         if (info.phase !== "LOBBY")
@@ -363,6 +366,11 @@ export function App(): JSX.Element {
     networkRef.current?.startGame();
   }, []);
 
+  const startSoloRoom = useCallback((): void => {
+    networkRef.current?.setReady(true);
+    networkRef.current?.startGame();
+  }, []);
+
   if (appView === "game" && networkRef.current) {
     return <GamePage bridge={bridge} network={networkRef.current} settings={settings} />;
   }
@@ -372,6 +380,7 @@ export function App(): JSX.Element {
       <RoomLobbyPage
         locale={locale}
         state={roomState}
+        solo={soloMode}
         copied={inviteCopied}
         error={error}
         onCopyInvite={() => {
@@ -402,7 +411,7 @@ export function App(): JSX.Element {
         }}
         onSelectCharacter={selectCharacter}
         onToggleReady={toggleReady}
-        onStart={startRoom}
+        onStart={soloMode ? startSoloRoom : startRoom}
         onLeave={leaveRoom}
       />
     );

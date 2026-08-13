@@ -1,12 +1,19 @@
 import { Room, type Client } from "@colyseus/core";
 import {
+  ClientLoadedMessageSchema,
   ClientPingMessageSchema,
   GameInteractMessageSchema,
   InputFrameSchema,
   UpgradeChooseMessageSchema,
 } from "@roguelink/protocol";
 import { errorMessage, isErrorCode, type ErrorCode } from "@roguelink/protocol";
-import { VALIDATED_CONTENT, getCharacter, getEnemy, getWeapon } from "@roguelink/content-schema";
+import {
+  CONTENT_VERSION,
+  VALIDATED_CONTENT,
+  getCharacter,
+  getEnemy,
+  getWeapon,
+} from "@roguelink/content-schema";
 import { LobbyLogic, LobbyLogicError } from "./lobby-logic.ts";
 import { EnemySchema, MatchRoomState, PlayerSchema, ProjectileSchema } from "./schema.ts";
 import type { SeatRegistry } from "./seat-registry.ts";
@@ -100,16 +107,17 @@ export class MatchRoom extends Room<MatchRoomSchema> {
   private fixedTimestep!: FixedTimestep;
   private idleTimer: NodeJS.Timeout | null = null;
   private allDisconnectedTimer: NodeJS.Timeout | null = null;
+  private allDisconnectedAt = 0;
   private simulationRunning = false;
   private disposed = false;
   /** 一次性命令幂等缓存（commandId → 已处理），防重放（文档 7.1/7.2）。 */
   private processedCommands = new Set<string>();
   /** M2-03 结算已产生标志（重复结算只发一次，文档 8.2/任务卡验收）。 */
   private runEnded = false;
-  /** 对局开始时间（performance.now()，结算时长用）。 */
+  /** 对局开始时间（Date.now()，结算时长用；全员断线暂停时向后补偿）。 */
   private runStartAt = 0;
   /** M3 地图种子（半随机地图，文档 3.9：每局记录 seed 以复现）。 */
-  private seed = Math.floor(Math.random() * 0xffffffff);
+  private seed = Math.floor(Math.random() * 0x7fffffff) + 1;
   /** M3 Boss 是否已出场（每局一次）。 */
   private bossSpawned = false;
   /** M4-01 对局持久化存储（结算写入；默认内存实现）。 */
@@ -150,6 +158,7 @@ export class MatchRoom extends Room<MatchRoomSchema> {
         character,
         characters: VALIDATED_CONTENT.characters,
         weapon,
+        weapons: VALIDATED_CONTENT.weapons,
         enemy,
         enemies: VALIDATED_CONTENT.enemies,
         upgrades: VALIDATED_CONTENT.upgrades,
@@ -217,10 +226,18 @@ export class MatchRoom extends Room<MatchRoomSchema> {
         this.transitionTo("LOADING");
       });
     });
-    this.onMessage("client.loaded", (client, message: { contentVersion?: unknown }) => {
+    this.onMessage("client.loaded", (client, message: unknown) => {
       this.safeRun(client, () => {
-        if (typeof message.contentVersion !== "number") {
+        const parsed = ClientLoadedMessageSchema.safeParse(message);
+        if (!parsed.success) {
           throw new LobbyLogicError("INVALID_REQUEST");
+        }
+        if (parsed.data.contentVersion !== CONTENT_VERSION) {
+          client.send("game.error", {
+            code: "VERSION_MISMATCH",
+            message: errorMessage("VERSION_MISMATCH"),
+          });
+          return;
         }
         if ((this.logic.currentPhase as string) === "IN_GAME") {
           // A refreshed renderer requests the replay only after its assets are ready.
@@ -498,6 +515,7 @@ export class MatchRoom extends Room<MatchRoomSchema> {
     serverTickRate: number;
     durationMs: number;
     players: Array<{ playerId: string; characterId: string; colorIndex: number }>;
+    bounds: { x: number; y: number; width: number; height: number };
     obstacles: Array<{ id: string; x: number; y: number; width: number; height: number }>;
   } {
     const elapsedMs = this.runStartAt > 0 ? Math.max(0, Date.now() - this.runStartAt) : 0;
@@ -510,6 +528,7 @@ export class MatchRoom extends Room<MatchRoomSchema> {
         characterId: p.characterId,
         colorIndex: 0,
       })),
+      bounds: { ...this.world.bounds },
       obstacles: this.world.mapObstacles.map((ob) => ({
         id: ob.id,
         x: ob.x,
@@ -905,6 +924,7 @@ export class MatchRoom extends Room<MatchRoomSchema> {
       return;
     }
     this.stopSimulation();
+    this.allDisconnectedAt = Date.now();
     this.allDisconnectedTimer = setTimeout(() => {
       console.info(`[match] room ${this.roomId} all players disconnected, closing`);
       this.disconnect();
@@ -914,6 +934,10 @@ export class MatchRoom extends Room<MatchRoomSchema> {
 
   /** 有玩家重连后：取消宽限期定时器并恢复模拟（任务卡 M1-08）。 */
   private resumeSimulationIfNeeded(): void {
+    if (this.allDisconnectedAt > 0) {
+      this.runStartAt += Math.max(0, Date.now() - this.allDisconnectedAt);
+      this.allDisconnectedAt = 0;
+    }
     this.clearAllDisconnectedTimer();
     if (this.logic.currentPhase === "IN_GAME" && !this.disposed && !this.simulationRunning) {
       this.startSimulation(false);

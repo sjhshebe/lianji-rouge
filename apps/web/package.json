@@ -12,6 +12,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@roguelink/content-schema": "workspace:*",
     "@roguelink/movement": "workspace:*",
     "@roguelink/protocol": "workspace:*",
     "colyseus.js": "0.16.22",

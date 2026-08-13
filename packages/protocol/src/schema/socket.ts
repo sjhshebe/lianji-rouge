@@ -116,6 +116,16 @@ export const GameStartedMessageSchema = z
           .strict(),
       )
       .max(4),
+    /** 权威世界边界；旧服务端消息可不提供。 */
+    bounds: z
+      .object({
+        x: z.number().finite(),
+        y: z.number().finite(),
+        width: z.number().finite().positive(),
+        height: z.number().finite().positive(),
+      })
+      .strict()
+      .optional(),
     /** M3 半随机地图障碍（种子驱动，客户端渲染）。 */
     obstacles: z
       .array(
@@ -172,11 +182,22 @@ export const GameErrorMessageSchema = z
   .strict();
 
 /** run.ended：服务端已确定的结算结果。 */
+const RunBuildEntrySchema = z
+  .object({
+    playerId: PlayerIdSchema,
+    displayName: DisplayNameSchema,
+    characterId: CharacterIdSchema,
+    weaponId: z.string().min(1).max(32),
+    upgrades: z.record(z.string().min(1).max(32), NonNegativeIntSchema),
+  })
+  .strict();
+
 export const RunEndedMessageSchema = z
   .object({
     outcome: z.enum(["victory", "defeat", "abandoned"]),
     durationMs: NonNegativeIntSchema,
     stats: z.record(z.string(), z.number().finite()),
+    build: z.array(RunBuildEntrySchema).max(4).optional(),
   })
   .strict();
 

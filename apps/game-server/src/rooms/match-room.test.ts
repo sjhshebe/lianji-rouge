@@ -10,7 +10,8 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Client } from "@colyseus/core";
-import { VALIDATED_CONTENT } from "@roguelink/content-schema";
+import { CONTENT_VERSION, VALIDATED_CONTENT } from "@roguelink/content-schema";
+import { RunEndedMessageSchema } from "@roguelink/protocol";
 import { SeatRegistry } from "./seat-registry.ts";
 import { InMemoryRunStore, type RunStore } from "./run-store.ts";
 import { MatchRoom } from "./match-room.ts";
@@ -85,8 +86,8 @@ function makeInGameRoom(opts: { runStore?: RunStore; code?: string } = {}): {
   internals(room).trigger("lobby.set_ready", c1, { ready: true });
   internals(room).trigger("lobby.set_ready", c2, { ready: true });
   internals(room).trigger("lobby.start", c1);
-  internals(room).trigger("client.loaded", c1, { contentVersion: 1 });
-  internals(room).trigger("client.loaded", c2, { contentVersion: 1 });
+  internals(room).trigger("client.loaded", c1, { contentVersion: CONTENT_VERSION });
+  internals(room).trigger("client.loaded", c2, { contentVersion: CONTENT_VERSION });
   expect(room.state?.phase).toBe("IN_GAME");
   return { room, c1, c2 };
 }
@@ -134,7 +135,7 @@ describe("MatchRoom 断线重连（M1-08）", () => {
     expect(internals(room).simulationCb).not.toBeNull();
     expect(c1.send).not.toHaveBeenCalledWith("game.started", expect.anything());
 
-    internals(room).trigger("client.loaded", c1, { contentVersion: 1 });
+    internals(room).trigger("client.loaded", c1, { contentVersion: CONTENT_VERSION });
     expect(c1.send).toHaveBeenCalledWith(
       "game.started",
       expect.objectContaining({
@@ -151,6 +152,24 @@ describe("MatchRoom 断线重连（M1-08）", () => {
     // 还剩 c2 在线，模拟继续运行
     expect(internals(room).simulationCb).not.toBeNull();
   });
+
+  it("全员断线期间不消耗局长，重连时补偿对局时钟", () => {
+    const { room, c1, c2 } = makeInGameRoom();
+    const clock = room as unknown as { runStartAt: number; allDisconnectedAt: number };
+    const originalStartAt = clock.runStartAt;
+    const pauseAt = originalStartAt + 5_000;
+    const now = vi.spyOn(Date, "now").mockReturnValue(pauseAt);
+
+    room.onDrop(c1);
+    room.onDrop(c2);
+    expect(clock.allDisconnectedAt).toBe(pauseAt);
+
+    now.mockReturnValue(pauseAt + 12_000);
+    room.onReconnect(c1);
+    expect(clock.runStartAt).toBe(originalStartAt + 12_000);
+    expect(clock.allDisconnectedAt).toBe(0);
+    now.mockRestore();
+  });
 });
 
 describe("MatchRoom 大厅状态同步", () => {
@@ -166,6 +185,17 @@ describe("MatchRoom 大厅状态同步", () => {
     return { room, c1 };
   }
 
+  it("生成的地图种子始终落在 PostgreSQL 正 int32 范围内", () => {
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.9999999999999999);
+    const room = new MatchRoom();
+    room.onCreate({ code: "ABC123", seatRegistry: new SeatRegistry(), maxPlayers: 2 });
+    const seed = (room as unknown as { seed: number }).seed;
+
+    expect(seed).toBeGreaterThan(0);
+    expect(seed).toBeLessThanOrEqual(2_147_483_647);
+    random.mockRestore();
+  });
+
   it("准备操作只更新对应 Schema，不自动开始对局", () => {
     const { room, c1 } = makeLobbyRoom();
 
@@ -175,6 +205,20 @@ describe("MatchRoom 大厅状态同步", () => {
 
     internals(room).trigger("lobby.set_ready", c1, { ready: false });
     expect(room.state?.players.get("s1")?.ready).toBe(false);
+  });
+
+  it("client.loaded 严格拒绝内容版本不匹配且不推进加载阶段", () => {
+    const { room, c1 } = makeLobbyRoom();
+    internals(room).trigger("lobby.set_ready", c1, { ready: true });
+    internals(room).trigger("lobby.start", c1);
+
+    internals(room).trigger("client.loaded", c1, { contentVersion: CONTENT_VERSION - 1 });
+
+    expect(room.state?.phase).toBe("LOADING");
+    expect(c1.send).toHaveBeenCalledWith("game.error", {
+      code: "VERSION_MISMATCH",
+      message: "客户端与服务端版本不兼容，请刷新页面",
+    });
   });
 
   it("选角操作同步 Schema 与世界玩家的角色和基础属性", () => {
@@ -234,7 +278,7 @@ describe("MatchRoom 大厅状态同步", () => {
     internals(room).trigger("lobby.set_ready", c1, { ready: true });
     internals(room).trigger("lobby.set_ready", c2, { ready: true });
     internals(room).trigger("lobby.start", c1);
-    internals(room).trigger("client.loaded", c1, { contentVersion: 1 });
+    internals(room).trigger("client.loaded", c1, { contentVersion: CONTENT_VERSION });
 
     room.onLeave(c2);
     expect(room.state?.phase).toBe("IN_GAME");
@@ -328,9 +372,17 @@ describe("MatchRoom 战斗同步（M2-01）", () => {
     const { room } = makeInGameRoom();
     // 直接在玩家附近生成敌人（避开地图障碍对边缘路径的阻挡），验证接触伤害
     const world = (
-      room as unknown as { world: { spawnEnemyOfType(id: string, opts: unknown): unknown } }
+      room as unknown as {
+        world: {
+          getPlayer(id: string): { position: { x: number; y: number } };
+          spawnEnemyOfType(id: string, opts: unknown): unknown;
+        };
+      }
     ).world;
-    world.spawnEnemyOfType("enemy_chaser", { position: { x: 660, y: 360 } });
+    const playerPosition = world.getPlayer("s1").position;
+    world.spawnEnemyOfType("enemy_chaser", {
+      position: { x: playerPosition.x + 20, y: playerPosition.y },
+    });
     // 敌人以 110px/s 靠近（约 4 tick 接触），接触伤害每 500ms 结算一次
     for (let i = 0; i < 30; i++) {
       tick(room);
@@ -371,7 +423,12 @@ describe("MatchRoom 升级系统（M2-02）", () => {
     const world = (
       room as unknown as {
         world: {
-          getPlayer(id: string): { exp: number; xpToNext: number; lastProcessedSeq: number };
+          getPlayer(id: string): {
+            exp: number;
+            xpToNext: number;
+            lastProcessedSeq: number;
+            position: { x: number; y: number };
+          };
         };
       }
     ).world;
@@ -393,7 +450,7 @@ describe("MatchRoom 升级系统（M2-02）", () => {
     if (!enemy) {
       throw new Error("无法生成敌人");
     }
-    enemy.position = { x: 640 + 30, y: 360 };
+    enemy.position = { x: p.position.x + 30, y: p.position.y };
     enemy.hp = 1;
     w.applyInput(sessionId, {
       seq: p.lastProcessedSeq + 1,
@@ -508,6 +565,7 @@ describe("MatchRoom 波次与临时结算（M2-03）", () => {
     const broadcasts = internals(room).broadcast.mock.calls;
     const runEnded = broadcasts.filter(([type]) => type === "run.ended");
     expect(runEnded.length).toBe(1);
+    expect(RunEndedMessageSchema.safeParse(runEnded[0]?.[1]).success).toBe(true);
     expect(runEnded[0]?.[1]).toMatchObject({ outcome: "victory" });
     expect(room.state?.phase).toBe("SETTLING");
     // 幂等：继续 tick 不再广播第二次

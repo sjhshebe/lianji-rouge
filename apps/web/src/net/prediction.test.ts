@@ -155,3 +155,28 @@ describe("Predictor reset", () => {
     expect(p.position).toEqual({ x: 0, y: 0 });
   });
 });
+
+describe("Predictor 动态世界边界", () => {
+  it("收到大地图边界后可继续越过旧边界移动", () => {
+    const p = create();
+    p.reconcile({ x: 1260, y: 360, lastProcessedSeq: 0 });
+    p.setBounds({ x: 0, y: 0, width: 3840, height: 2160 });
+
+    p.applyLocalInput({ moveX: 1, moveY: 0 }, 1000);
+
+    expect(p.position.x).toBeCloseTo(1480, 6);
+    expect(p.position.y).toBe(360);
+  });
+
+  it("边界缩小时把现有位置钳制回新地图", () => {
+    const p = createPredictor({
+      bounds: { x: 100, y: 200, width: 2000, height: 1200 },
+      radius: 16,
+    });
+    p.reconcile({ x: 2000, y: 1300, lastProcessedSeq: 0 });
+
+    p.setBounds({ x: 100, y: 200, width: 800, height: 600 });
+
+    expect(p.position).toEqual({ x: 884, y: 784 });
+  });
+});

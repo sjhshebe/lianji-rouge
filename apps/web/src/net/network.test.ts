@@ -531,11 +531,34 @@ describe("网络层 M3 技能/交互/地图（M3-01）", () => {
       seed: 1,
       serverTickRate: 20,
       players: [],
+      bounds: { x: 0, y: 0, width: 3840, height: 2160 },
       obstacles: [{ id: "ob_0", x: 320, y: 140, width: 60, height: 220 }],
     });
     expect(mapLoaded).toHaveBeenCalledWith({
+      bounds: { x: 0, y: 0, width: 3840, height: 2160 },
       obstacles: [{ id: "ob_0", x: 320, y: 140, width: 60, height: 220 }],
     });
+    void net;
+  });
+
+  it("兼容旧 game.started：无 bounds 时沿用原地图事件载荷", async () => {
+    const room = new h.FakeRoom();
+    h.fake.joinById.mockResolvedValue(room);
+    const bridge = new EventBridge();
+    const mapLoaded = vi.fn();
+    bridge.on("game:map_loaded", mapLoaded);
+    const net = createNetworkClient({ bridge });
+    await net.join("ABC123", "seat-token");
+
+    const obstacles = [{ id: "ob_0", x: 320, y: 140, width: 60, height: 220 }];
+    room.triggerMessageByType("game.started", {
+      seed: 1,
+      serverTickRate: 20,
+      players: [],
+      obstacles,
+    });
+
+    expect(mapLoaded).toHaveBeenCalledWith({ obstacles });
     void net;
   });
 

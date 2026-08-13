@@ -60,6 +60,15 @@ describe("内容配置源文件（content/*.json）", () => {
     expectJsonMatches("../../../content/weapons/arcane_pulse.json", weapon satisfies WeaponConfig);
   });
 
+  it("副武器 orbiting_blade.json 与 ORBITING_BLADE 常量一致", () => {
+    const weapon = VALIDATED_CONTENT.weapons.find((w) => w.id === "weapon_orbiting_blade")!;
+    expect(weapon, "weapon_orbiting_blade 应存在").toBeDefined();
+    expectJsonMatches(
+      "../../../content/weapons/orbiting_blade.json",
+      weapon satisfies WeaponConfig,
+    );
+  });
+
   it("5 种敌人 JSON 与常量一致（M3）", () => {
     const ids = ["enemy_chaser", "enemy_charger", "enemy_shooter", "enemy_tank", "enemy_support"];
     for (const id of ids) {
@@ -90,7 +99,7 @@ describe("内容配置源文件（content/*.json）", () => {
     expectJsonMatches("../../../content/boss/overlord.json", boss satisfies BossConfig);
   });
 
-  it("升级项 JSON 与 UPGRADE 常量一致（M3 共 20 项）", () => {
+  it("升级项 JSON 与 UPGRADE 常量一致（含环刃技能链）", () => {
     const upgradeIds = [
       "up_damage",
       "up_fire_rate",
@@ -112,8 +121,13 @@ describe("内容配置源文件（content/*.json）", () => {
       "up_pulse_cooldown",
       "up_boomerang_size",
       "up_team_heal_overflow",
+      "up_orbit_blade",
+      "up_orbit_blade_count",
+      "up_orbit_blade_damage",
+      "up_orbit_blade_reach",
+      "up_orbit_blade_haste",
     ];
-    expect(upgradeIds.length).toBe(20); // 任务卡：约 20 项
+    expect(upgradeIds.length).toBe(25);
     for (const id of upgradeIds) {
       const upgrade = VALIDATED_CONTENT.upgrades.find((u) => u.id === id)!;
       expect(upgrade, `升级项 ${id} 应存在`).toBeDefined();
@@ -156,11 +170,11 @@ describe("内容配置源文件（content/*.json）", () => {
     expect(ContentBundleSchema.safeParse(VALIDATED_CONTENT).success).toBe(true);
   });
 
-  it("内容规模达标：2 角色、3 武器、5 敌人、≥19 升级、1 Boss（M3 交付物）", () => {
+  it("内容规模达标：2 角色、4 武器、5 敌人、≥24 升级、1 Boss", () => {
     expect(VALIDATED_CONTENT.characters).toHaveLength(2);
-    expect(VALIDATED_CONTENT.weapons).toHaveLength(3);
+    expect(VALIDATED_CONTENT.weapons).toHaveLength(4);
     expect(VALIDATED_CONTENT.enemies).toHaveLength(5);
-    expect(VALIDATED_CONTENT.upgrades.length).toBeGreaterThanOrEqual(19);
+    expect(VALIDATED_CONTENT.upgrades.length).toBeGreaterThanOrEqual(24);
     expect(VALIDATED_CONTENT.affixes.length).toBeGreaterThanOrEqual(2);
     expect(VALIDATED_CONTENT.boss).toBeDefined();
   });

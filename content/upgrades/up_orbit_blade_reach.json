@@ -1,0 +1,11 @@
+{
+  "id": "up_orbit_blade_reach",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.orbit_blade_reach.name",
+  "descriptionKey": "upgrade.orbit_blade_reach.desc",
+  "maxLevel": 3,
+  "prereq": { "upgradeId": "up_orbit_blade", "level": 1 },
+  "tags": ["skill", "orbit", "area"],
+  "weight": 60,
+  "effect": { "orbitBladeRadius": 14, "orbitBladeSize": 2 }
+}

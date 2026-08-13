@@ -44,6 +44,12 @@ describe("UpgradeModal（M2-02）", () => {
     expect(modal).not.toBeNull();
     expect(container.querySelectorAll("[data-testid^='upgrade-option-']").length).toBe(3);
     expect(container.querySelector("[data-testid='upgrade-option-0']")?.textContent).toContain(
+      "强弩弦",
+    );
+    expect(container.querySelector("[data-testid='upgrade-option-0']")?.textContent).toContain(
+      "武器伤害提高 3 点",
+    );
+    expect(container.querySelector("[data-testid='upgrade-option-0']")?.textContent).not.toContain(
       "up_damage",
     );
 
@@ -109,5 +115,48 @@ describe("UpgradeModal（M2-02）", () => {
     expect(bridge.listenerCount("player:upgrade_options")).toBe(1);
     act(() => root.unmount());
     expect(bridge.listenerCount("player:upgrade_options")).toBe(0);
+  });
+
+  it("使用内容配置对应的中文文案与真实等级上限", () => {
+    const bridge = new EventBridge();
+    const { container, root } = renderModal(bridge);
+
+    act(() => {
+      bridge.emit("player:upgrade_options", {
+        options: ["up_pierce", "up_pulse_radius", "up_max_hp"],
+        upgrades: { up_pierce: 1, up_pulse_radius: 2, up_max_hp: 4 },
+      });
+    });
+
+    const cards = container.querySelectorAll("[data-testid^='upgrade-option-']");
+    expect(cards[0]?.textContent).toContain("贯穿箭头");
+    expect(cards[0]?.textContent).toContain("1 / 3");
+    expect(cards[0]?.textContent).toContain("升级至 Lv.2");
+    expect(cards[1]?.textContent).toContain("脉冲扩张");
+    expect(cards[1]?.textContent).toContain("2 / 4");
+    expect(cards[2]?.textContent).toContain("坚韧体魄");
+    expect(cards[2]?.textContent).toContain("4 / 5");
+
+    act(() => root.unmount());
+  });
+
+  it("环绕飞刃技能链使用中文名称与专属效果说明", () => {
+    const bridge = new EventBridge();
+    const { container, root } = renderModal(bridge);
+
+    act(() => {
+      bridge.emit("player:upgrade_options", {
+        options: ["up_orbit_blade", "up_orbit_blade_count", "up_orbit_blade_damage"],
+        upgrades: { up_orbit_blade: 1, up_orbit_blade_count: 1 },
+      });
+    });
+
+    expect(container.textContent).toContain("旋刃护体");
+    expect(container.textContent).toContain("持续环绕角色");
+    expect(container.textContent).toContain("多重旋刃");
+    expect(container.textContent).toContain("锋刃淬炼");
+    expect(container.textContent).not.toContain("up_orbit_blade");
+
+    act(() => root.unmount());
   });
 });

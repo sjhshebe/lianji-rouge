@@ -27,6 +27,11 @@ export interface MapConfig {
   bossSpawn: Vec2;
 }
 
+/** 默认联机地图尺寸；客户端视口仍保持 1280×720。 */
+export const DEFAULT_MAP_BOUNDS = { x: 0, y: 0, width: 3840, height: 2160 } as const;
+
+const BASE_MAP_BOUNDS = { x: 0, y: 0, width: 1280, height: 720 } as const;
+
 /** 预制障碍块定义（x/y 为左上角，相对地图；边界由移动层钳制，不放边缘墙）。 */
 const PRIMITIVES: ReadonlyArray<readonly [number, number, number, number]> = [
   [320, 140, 60, 220],
@@ -74,11 +79,22 @@ export function circleOverlapsRect(
 }
 
 /** 生成半随机地图。返回障碍块（去重/去中心区）与关键区域。 */
-export function generateMap(seed: number): { obstacles: Obstacle[]; config: MapConfig } {
+export function generateMap(
+  seed: number,
+  requestedBounds: { x: number; y: number; width: number; height: number } = BASE_MAP_BOUNDS,
+): { obstacles: Obstacle[]; config: MapConfig } {
   const rng = createSeededRng(seed);
-  const bounds = { x: 0, y: 0, width: 1280, height: 720 };
-  const spawn: Vec2 = { x: bounds.width / 2, y: bounds.height / 2 };
-  const bossSpawn: Vec2 = { x: bounds.width - 260, y: bounds.height / 2 };
+  const bounds = { ...requestedBounds };
+  const scaleX = bounds.width / BASE_MAP_BOUNDS.width;
+  const scaleY = bounds.height / BASE_MAP_BOUNDS.height;
+  const spawn: Vec2 = {
+    x: bounds.x + bounds.width / 2,
+    y: bounds.y + bounds.height / 2,
+  };
+  const bossSpawn: Vec2 = {
+    x: bounds.x + bounds.width - 260,
+    y: bounds.y + bounds.height / 2,
+  };
 
   // 按种子采样预制块：每块 55% 概率出现，最多 10 块，避开出生区与 Boss 区
   const obstacles: Obstacle[] = [];
@@ -90,7 +106,12 @@ export function generateMap(seed: number): { obstacles: Obstacle[]; config: MapC
     if (rng() > 0.55) {
       continue;
     }
-    const rect = { x, y, width: w, height: h };
+    const rect = {
+      x: bounds.x + x * scaleX,
+      y: bounds.y + y * scaleY,
+      width: w * scaleX,
+      height: h * scaleY,
+    };
     // 避开出生区与 Boss 区（安全半径内不放障碍）
     if (
       circleOverlapsRect(spawn, SAFE_SPAWN_RADIUS, rect) ||
@@ -98,7 +119,7 @@ export function generateMap(seed: number): { obstacles: Obstacle[]; config: MapC
     ) {
       continue;
     }
-    obstacles.push({ id: `ob_${index++}`, x, y, width: w, height: h });
+    obstacles.push({ id: `ob_${index++}`, ...rect });
   }
 
   return { obstacles, config: { bounds, spawn, bossSpawn } };

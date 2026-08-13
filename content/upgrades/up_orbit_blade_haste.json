@@ -1,0 +1,11 @@
+{
+  "id": "up_orbit_blade_haste",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.orbit_blade_haste.name",
+  "descriptionKey": "upgrade.orbit_blade_haste.desc",
+  "maxLevel": 3,
+  "prereq": { "upgradeId": "up_orbit_blade", "level": 1 },
+  "tags": ["skill", "orbit"],
+  "weight": 60,
+  "effect": { "orbitBladeSpeed": 0.6, "orbitBladeHitCooldownMs": -50 }
+}

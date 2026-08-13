@@ -16,6 +16,7 @@ process.env.GAME_RUN_DURATION_MS = process.env.GAME_RUN_DURATION_MS || "60000";
 
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { CONTENT_VERSION } from "@roguelink/content-schema/version";
 import { createApp } from "../dist/app.js";
 import { createGameServer } from "../dist/game-server.js";
 import { SeatRegistry } from "../dist/rooms/seat-registry.js";
@@ -229,8 +230,8 @@ async function main() {
   await sleep(300);
   roomA.send("lobby.start");
   await sleep(300);
-  roomA.send("client.loaded", { contentVersion: 1 });
-  roomB.send("client.loaded", { contentVersion: 1 });
+  roomA.send("client.loaded", { contentVersion: CONTENT_VERSION });
+  roomB.send("client.loaded", { contentVersion: CONTENT_VERSION });
   await sleep(800);
   if (roomA.state.phase !== "IN_GAME") {
     throw new Error(`未进入 IN_GAME：${roomA.state.phase}`);
