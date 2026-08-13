@@ -9,7 +9,7 @@ import { Client } from "colyseus.js";
 const BASE_URL = process.env.ROOM_FLOW_WS_URL ?? "ws://127.0.0.1:3901";
 const ROOM_CODE = process.env.ROOM_CODE ?? "";
 const SEAT_TOKEN = process.env.SEAT_TOKEN ?? "";
-const CONTENT_VERSION = Number(process.env.CONTENT_VERSION ?? "1");
+const CONTENT_VERSION = Number(process.env.CONTENT_VERSION ?? "4");
 
 if (!ROOM_CODE || !SEAT_TOKEN) {
   console.error("✖ 缺少 ROOM_CODE 或 SEAT_TOKEN 环境变量");

@@ -111,6 +111,7 @@ export interface BridgeEvents {
   /** React → Phaser：M3 地图障碍已加载（种子驱动，渲染用）。 */
   "game:map_loaded": {
     obstacles: Array<{ id: string; x: number; y: number; width: number; height: number }>;
+    bounds?: { x: number; y: number; width: number; height: number };
   };
   /** React → Phaser：对局开始元信息（M3-02：局长时长倒计时）。 */
   "game:run_started": { durationMs: number; serverTickRate: number };

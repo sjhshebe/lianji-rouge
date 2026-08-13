@@ -85,6 +85,8 @@ export interface Predictor {
     /** 校正前后距离（px）。 */
     error: number;
   };
+  /** 更新权威世界边界（game.started 下发后调用）。 */
+  setBounds(bounds: Rect): void;
   /** 重置（断线重连等场景）。 */
   reset(position?: Vec2): void;
 }
@@ -105,7 +107,7 @@ const DEFAULT_SNAP_PX = 32;
 export function createPredictor(options: CreatePredictorOptions = {}): Predictor {
   const tickMs = options.tickMs ?? DEFAULT_TICK_MS;
   const radius = options.radius ?? DEFAULT_RADIUS;
-  const bounds: Rect = options.bounds ?? { x: 0, y: 0, width: 1280, height: 720 };
+  let bounds: Rect = { ...(options.bounds ?? { x: 0, y: 0, width: 1280, height: 720 }) };
   const snapThresholdPx = options.snapThresholdPx ?? DEFAULT_SNAP_PX;
   const speed = options.speed ?? 220;
 
@@ -171,6 +173,13 @@ export function createPredictor(options: CreatePredictorOptions = {}): Predictor
     initialized = newPosition !== undefined;
   };
 
+  const setBounds = (nextBounds: Rect): void => {
+    bounds = { ...nextBounds };
+    if (initialized) {
+      position = clampToRect({ ...position, radius }, bounds);
+    }
+  };
+
   return {
     get position() {
       return position;
@@ -184,6 +193,7 @@ export function createPredictor(options: CreatePredictorOptions = {}): Predictor
     applyLocalInput,
     enqueueSent,
     reconcile,
+    setBounds,
     reset,
   };
 }

@@ -11,9 +11,29 @@ import {
   type TraumaController,
 } from "./feel.js";
 
-/** 世界场景固定尺寸（任务卡#5：1280×720 最低目标）。 */
+/** Phaser 画布/镜头视口尺寸。世界地图由独立边界控制。 */
 export const WORLD_WIDTH = 1280;
 export const WORLD_HEIGHT = 720;
+
+/** 默认权威地图尺寸；服务端 game.started 可覆盖。 */
+export const DEFAULT_WORLD_BOUNDS = { x: 0, y: 0, width: 3840, height: 2160 } as const;
+
+type WorldBounds = { x: number; y: number; width: number; height: number };
+
+/** 扩展相机滚动范围，使玩家到达地图边缘时仍保持在视口中央。 */
+export function cameraBoundsForWorld(bounds: WorldBounds): WorldBounds {
+  return {
+    x: bounds.x - WORLD_WIDTH / 2,
+    y: bounds.y - WORLD_HEIGHT / 2,
+    width: bounds.width + WORLD_WIDTH,
+    height: bounds.height + WORLD_HEIGHT,
+  };
+}
+
+/** 玩家素材默认朝上，因此朝向向量需额外旋转四分之一圈。 */
+export function rotationForAim(aimX: number, aimY: number): number {
+  return Math.atan2(aimY, aimX) + Math.PI / 2;
+}
 
 /** 玩家位置事件节流间隔（ms）：避免向 React 逐帧推送世界状态。 */
 export const POSITION_EMIT_INTERVAL_MS = 100;
@@ -70,17 +90,46 @@ const TEX_PROJECTILE: Record<string, string> = {
   weapon_crossbow: "projectile_bolt",
   weapon_boomerang: "projectile_boomerang",
   weapon_arcane_pulse: "projectile_pulse",
+  weapon_orbiting_blade: "projectile_orbiting_blade",
 };
 const PROJECTILE_TINT: Record<string, number> = {
   weapon_crossbow: 0xffffff,
   weapon_boomerang: 0x55ddff,
   weapon_arcane_pulse: 0xbb88ff,
+  weapon_orbiting_blade: 0xffe7a3,
 };
 const PROJECTILE_SCALE: Record<string, number> = {
   weapon_crossbow: 1,
   weapon_boomerang: 0.8,
   weapon_arcane_pulse: 0.8,
+  weapon_orbiting_blade: 0.62,
 };
+
+const TEX_MAP = {
+  groundA: "tile_ground_grass_a",
+  groundB: "tile_ground_grass_b",
+  stone: "tile_ground_stone",
+  obstacle: "tile_obstacle_brick",
+} as const;
+
+export function orbitBladeVisualScale(radius: number): number {
+  const safeRadius = Number.isFinite(radius) ? radius : 13;
+  return Phaser.Math.Clamp(0.62 + (safeRadius - 13) * 0.025, 0.62, 0.86);
+}
+
+type Position = { x: number; y: number };
+
+/** 将权威环刃坐标转换到角色当前的预测/插值渲染坐标系。 */
+export function orbitBladeRenderTarget(
+  ownerRendered: Position,
+  ownerSnapshot: Position,
+  bladeSnapshot: Position,
+): Position {
+  return {
+    x: ownerRendered.x + bladeSnapshot.x - ownerSnapshot.x,
+    y: ownerRendered.y + bladeSnapshot.y - ownerSnapshot.y,
+  };
+}
 
 /** tint 辅助（Phaser 3.90 中 Image/Rectangle 均支持 tint，联合类型未暴露，断言调用）。 */
 type TintableSprite = Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle;
@@ -110,12 +159,21 @@ interface EnemyRender {
 interface ProjectileRender {
   sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle;
   spin: number;
+  orbiting: boolean;
+  ownerId: string;
+  targetX: number;
+  targetY: number;
+  orbitOffsetX: number;
+  orbitOffsetY: number;
+  targetOrbitOffsetX: number;
+  targetOrbitOffsetY: number;
+  glow: Phaser.GameObjects.Arc | null;
 }
 
 /**
  * 世界场景（M1-07/M2-01/M3-02）：
  * - 离线模式：本地演示移动；在线模式：本地预测 + 权威快照校正 + 远端插值；
- * - M2-01：鼠标瞄准 + 左键攻击，渲染敌人与投射物（服务端权威事实）；
+ * - M2-01：鼠标瞄准 + 自动攻击，渲染敌人与投射物（服务端权威事实）；
  * - M3-02：全量素材纹理渲染（角色/敌人/Boss/投射物）、血条、危险预警、
  *   game-feel 反馈（trauma 屏幕震动 / 伤害数字 / 命中闪光 / hit-stop）。
  *
@@ -127,6 +185,11 @@ export class WorldScene extends Phaser.Scene {
 
   private readonly bridge: EventBridge;
   private player!: Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle;
+  private mapGround!: Phaser.GameObjects.TileSprite;
+  private mapGroundPatches: Phaser.GameObjects.TileSprite[] = [];
+  private mapGrid!: Phaser.GameObjects.Graphics;
+  private mapBorder!: Phaser.GameObjects.Graphics;
+  private worldBounds: WorldBounds = { ...DEFAULT_WORLD_BOUNDS };
   /** 世界实体容器：震动目标（仅视觉偏移，不改变实体权威坐标）。 */
   private worldFx!: Phaser.GameObjects.Container;
   private lastInput: DirectionInput = { up: false, down: false, left: false, right: false };
@@ -149,9 +212,8 @@ export class WorldScene extends Phaser.Scene {
   // M2-01 战斗渲染状态（M3-02 扩展为对象）
   private enemies = new Map<string, EnemyRender>();
   private projectiles = new Map<string, ProjectileRender>();
-  private obstacles = new Map<string, Phaser.GameObjects.Rectangle>();
+  private obstacles = new Map<string, Phaser.GameObjects.Container>();
   private aim = { x: 1, y: 0 };
-  private attackHeld = false;
 
   // M3-02 game-feel 状态
   private trauma: TraumaController = createTraumaController({ decay: 1.4, maxOffset: 12 });
@@ -177,34 +239,30 @@ export class WorldScene extends Phaser.Scene {
     for (const key of Object.values(TEX_PROJECTILE)) {
       this.load.image(key, `${base}/${key}.png`);
     }
+    for (const key of Object.values(TEX_MAP)) {
+      this.load.image(key, `${base}/${key}.png`);
+    }
   }
 
   create(): void {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this);
     this.events.once(Phaser.Scenes.Events.DESTROY, this.shutdown, this);
+    // 大地图地板：Kenney 草地/石路图块 + 低透明度定位网格 + 权威边界
+    this.cameras.main.setBackgroundColor("#151a18");
+    this.mapGround = this.add
+      .tileSprite(0, 0, 64, 64, TEX_MAP.groundA)
+      .setDepth(-1100)
+      .setTint(0x738578);
+    this.mapGrid = this.add.graphics().setDepth(-1000);
+    this.mapBorder = this.add.graphics().setDepth(-999);
+    this.drawMapGround();
+
     // 世界容器：所有实体加入，震动仅移动容器（视觉反馈，不影响实体坐标）
     this.worldFx = this.add.container(0, 0);
 
-    // 空地图地板：淡色网格
-    this.cameras.main.setBackgroundColor("#1b1f2a");
-    const grid = this.add.graphics();
-    grid.lineStyle(1, 0x2a3040, 0.6);
-    const step = 40;
-    for (let x = 0; x <= WORLD_WIDTH; x += step) {
-      grid.lineBetween(x, 0, x, WORLD_HEIGHT);
-    }
-    for (let y = 0; y <= WORLD_HEIGHT; y += step) {
-      grid.lineBetween(0, y, WORLD_WIDTH, y);
-    }
-
-    // 世界边界（红框）
-    const bounds = this.add.graphics();
-    bounds.lineStyle(3, 0xe74c3c, 1);
-    bounds.strokeRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
-
     // 本地玩家（优先 Kenney 素材纹理，测试/加载失败回退色块）
-    const cx = WORLD_WIDTH / 2;
-    const cy = WORLD_HEIGHT / 2;
+    const cx = this.worldBounds.x + this.worldBounds.width / 2;
+    const cy = this.worldBounds.y + this.worldBounds.height / 2;
     this.player =
       (this.textures.exists(TEX_PLAYER.ranger ?? "sprite_player_ranger") &&
         this.add.image(cx, cy, TEX_PLAYER.ranger ?? "sprite_player_ranger")) ||
@@ -215,30 +273,26 @@ export class WorldScene extends Phaser.Scene {
     this.predictor = createPredictor({
       speed: PLAYER_SPEED,
       tickMs: 50,
-      bounds: { x: 0, y: 0, width: WORLD_WIDTH, height: WORLD_HEIGHT },
+      bounds: this.worldBounds,
       radius: 16,
     });
 
-    // 鼠标瞄准 + 左键攻击（M2-01）
+    // 镜头始终跟随本地角色；角色移动由地图相对滚动表现。
+    const cameraBounds = cameraBoundsForWorld(this.worldBounds);
+    this.cameras.main.setBounds(
+      cameraBounds.x,
+      cameraBounds.y,
+      cameraBounds.width,
+      cameraBounds.height,
+    );
+    this.cameras.main.centerOn(cx, cy);
+    this.cameras.main.startFollow(this.player, true, 1, 1);
+
+    // 鼠标瞄准（攻击默认自动连发）
     this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
-      const world = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
-      const dx = world.x - this.player.x;
-      const dy = world.y - this.player.y;
-      const len = Math.hypot(dx, dy);
-      if (len > 0) {
-        this.aim = { x: dx / len, y: dy / len };
-      }
+      this.updateAim(pointer);
     });
-    this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
-      if (pointer.leftButtonDown()) {
-        this.attackHeld = true;
-      }
-    });
-    this.input.on("pointerup", (pointer: Phaser.Input.Pointer) => {
-      if (!pointer.leftButtonDown()) {
-        this.attackHeld = false;
-      }
-    });
+    this.player.setRotation(rotationForAim(this.aim.x, this.aim.y));
 
     // 订阅网络事件（卸载由场景生命周期清理）
     this.unsubscribers.push(
@@ -288,23 +342,30 @@ export class WorldScene extends Phaser.Scene {
 
     // M3 半随机地图障碍（种子驱动，服务端 game.started 下发）
     this.unsubscribers.push(
-      this.bridge.on("game:map_loaded", ({ obstacles }) => {
+      this.bridge.on("game:map_loaded", ({ obstacles, bounds }) => {
+        if (bounds) {
+          this.applyWorldBounds(bounds);
+        }
         // 清理旧障碍
-        for (const [, rect] of this.obstacles) {
-          rect.destroy();
+        for (const [, obstacle] of this.obstacles) {
+          obstacle.destroy();
         }
         this.obstacles.clear();
         for (const ob of obstacles) {
-          const rect = this.add.rectangle(
-            ob.x + ob.width / 2,
-            ob.y + ob.height / 2,
-            ob.width,
-            ob.height,
-            0x3d4a63,
-          );
-          rect.setStrokeStyle(2, 0x5a6b8c);
-          this.worldFx.add(rect);
-          this.obstacles.set(ob.id, rect);
+          const shadow = this.add.rectangle(6, 8, ob.width, ob.height, 0x07100d, 0.35);
+          const wall = this.add
+            .tileSprite(0, 0, ob.width, ob.height, TEX_MAP.obstacle)
+            .setTint(0xb8aaa0);
+          const edge = this.add
+            .rectangle(0, 0, ob.width, ob.height, 0x000000, 0)
+            .setStrokeStyle(2, 0xe2c28f, 0.48);
+          const obstacle = this.add.container(ob.x + ob.width / 2, ob.y + ob.height / 2, [
+            shadow,
+            wall,
+            edge,
+          ]);
+          this.worldFx.add(obstacle);
+          this.obstacles.set(ob.id, obstacle);
         }
       }),
     );
@@ -330,9 +391,20 @@ export class WorldScene extends Phaser.Scene {
     }
     this.input.removeAllListeners();
     this.input.keyboard?.removeAllListeners();
+    this.remotePlayers.clear();
+    this.enemies.clear();
+    this.projectiles.clear();
+    this.obstacles.clear();
+    this.mapGroundPatches = [];
+    this.lastInput = { up: false, down: false, left: false, right: false };
+    this.lastEmitAt = 0;
+    this.lastInputSendAt = 0;
+    this.lastCombatEventId = "";
+    this.fxClock = 0;
   }
 
   update(_time: number, delta: number): void {
+    this.updateAim(this.input.activePointer);
     const keys = this.input.keyboard;
     if (!keys) {
       return;
@@ -356,7 +428,7 @@ export class WorldScene extends Phaser.Scene {
     const hasInput = vx !== 0 || vy !== 0;
 
     if (this.connected) {
-      this.updateOnline(input, vx, vy, hasInput, delta);
+      this.updateOnline(vx, vy, hasInput, delta);
     } else if (!this.reconnecting) {
       this.updateOffline(vx, vy, hasInput, delta);
     }
@@ -384,6 +456,27 @@ export class WorldScene extends Phaser.Scene {
     // 投射物旋转（回旋刃/奥术脉冲）
     for (const proj of this.projectiles.values()) {
       proj.sprite.rotation += (delta / 1000) * proj.spin;
+      if (proj.orbiting) {
+        const smoothing = 1 - Math.exp(-delta / 42);
+        proj.orbitOffsetX = Phaser.Math.Linear(
+          proj.orbitOffsetX,
+          proj.targetOrbitOffsetX,
+          smoothing,
+        );
+        proj.orbitOffsetY = Phaser.Math.Linear(
+          proj.orbitOffsetY,
+          proj.targetOrbitOffsetY,
+          smoothing,
+        );
+        const owner = this.renderedPlayerPosition(proj.ownerId);
+        proj.sprite.setPosition(
+          owner ? owner.x + proj.orbitOffsetX : proj.targetX,
+          owner ? owner.y + proj.orbitOffsetY : proj.targetY,
+        );
+        proj.glow?.setPosition(proj.sprite.x, proj.sprite.y);
+        proj.glow?.setScale(0.92 + 0.12 * Math.sin(this.fxClock * 8));
+        proj.glow?.setAlpha(0.34 + 0.12 * Math.sin(this.fxClock * 10));
+      }
     }
 
     // 位置节流推送（非逐帧）
@@ -398,14 +491,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** 在线模式：本地预测立即移动 + 发送输入帧（节流）。 */
-  private updateOnline(
-    input: DirectionInput,
-    vx: number,
-    vy: number,
-    hasInput: boolean,
-    delta: number,
-  ): void {
-    void input;
+  private updateOnline(vx: number, vy: number, hasInput: boolean, delta: number): void {
     const now = this.time.now;
 
     // 本地预测：立即应用移动（不等服务端确认，降低手感延迟）
@@ -414,23 +500,19 @@ export class WorldScene extends Phaser.Scene {
       this.player.setPosition(this.predictor.position.x, this.predictor.position.y);
     }
 
-    // 发送输入帧：输入变化/持续移动/攻击时按间隔发送（含瞄准与按键位）
-    const sending = hasInput || this.attackHeld;
-    if (sending && now - this.lastInputSendAt >= INPUT_SEND_INTERVAL_MS) {
+    // 自动连发需要持续发送新的输入序号，服务端仍权威控制武器射速与伤害。
+    if (now - this.lastInputSendAt >= INPUT_SEND_INTERVAL_MS) {
       this.lastInputSendAt = now;
       const seq = this.predictor.nextSeq;
-      const buttons = this.attackHeld ? BUTTON_PRIMARY_ATTACK : 0;
       this.bridge.emit("net:send_input", {
         seq,
         moveX: vx,
         moveY: vy,
         aimX: this.aim.x,
         aimY: this.aim.y,
-        buttons,
+        buttons: BUTTON_PRIMARY_ATTACK,
       });
-      if (hasInput) {
-        this.predictor.enqueueSent({ seq, moveX: vx, moveY: vy });
-      }
+      this.predictor.enqueueSent({ seq, moveX: vx, moveY: vy });
     }
 
     // 渲染远端实体（插值/外推）
@@ -445,14 +527,98 @@ export class WorldScene extends Phaser.Scene {
     const len = Math.hypot(vx, vy);
     this.player.x = Phaser.Math.Clamp(
       this.player.x + ((vx / len) * PLAYER_SPEED * delta) / 1000,
-      16,
-      WORLD_WIDTH - 16,
+      this.worldBounds.x + 16,
+      this.worldBounds.x + this.worldBounds.width - 16,
     );
     this.player.y = Phaser.Math.Clamp(
       this.player.y + ((vy / len) * PLAYER_SPEED * delta) / 1000,
-      16,
-      WORLD_HEIGHT - 16,
+      this.worldBounds.y + 16,
+      this.worldBounds.y + this.worldBounds.height - 16,
     );
+  }
+
+  private updateAim(pointer: Phaser.Input.Pointer): void {
+    const world = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+    const dx = world.x - this.player.x;
+    const dy = world.y - this.player.y;
+    const length = Math.hypot(dx, dy);
+    if (length <= 0) {
+      return;
+    }
+    this.aim = { x: dx / length, y: dy / length };
+    this.player.setRotation(rotationForAim(this.aim.x, this.aim.y));
+  }
+
+  private applyWorldBounds(bounds: WorldBounds): void {
+    this.worldBounds = { ...bounds };
+    this.predictor.setBounds(this.worldBounds);
+    const cameraBounds = cameraBoundsForWorld(bounds);
+    this.cameras.main.setBounds(
+      cameraBounds.x,
+      cameraBounds.y,
+      cameraBounds.width,
+      cameraBounds.height,
+    );
+    this.drawMapGround();
+  }
+
+  private drawMapGround(): void {
+    const { x, y, width, height } = this.worldBounds;
+    const right = x + width;
+    const bottom = y + height;
+    const step = 64;
+    this.mapGround
+      .setPosition(x + width / 2, y + height / 2)
+      .setSize(width, height)
+      .setTilePosition(x, y);
+    for (const patch of this.mapGroundPatches) {
+      patch.destroy();
+    }
+    this.mapGroundPatches = [
+      this.add
+        .tileSprite(
+          x + width * 0.24,
+          y + height * 0.24,
+          width * 0.32,
+          height * 0.25,
+          TEX_MAP.groundB,
+        )
+        .setDepth(-1099)
+        .setAlpha(0.48)
+        .setTint(0x79917d),
+      this.add
+        .tileSprite(
+          x + width * 0.77,
+          y + height * 0.71,
+          width * 0.29,
+          height * 0.27,
+          TEX_MAP.groundB,
+        )
+        .setDepth(-1099)
+        .setAlpha(0.42)
+        .setTint(0x6c8171),
+      this.add
+        .tileSprite(x + width / 2, y + height / 2, width * 0.7, 156, TEX_MAP.stone)
+        .setDepth(-1098)
+        .setAlpha(0.82)
+        .setTint(0x8b9895),
+      this.add
+        .tileSprite(x + width * 0.78, y + height / 2, 132, height * 0.56, TEX_MAP.stone)
+        .setDepth(-1098)
+        .setAlpha(0.74)
+        .setTint(0x85918f),
+    ];
+    this.mapGrid.clear();
+    this.mapGrid.lineStyle(1, 0xd7e4d8, 0.09);
+    for (let gridX = x; gridX <= right; gridX += step) {
+      this.mapGrid.lineBetween(gridX, y, gridX, bottom);
+    }
+    for (let gridY = y; gridY <= bottom; gridY += step) {
+      this.mapGrid.lineBetween(x, gridY, right, gridY);
+    }
+    this.mapBorder.clear();
+    this.mapBorder.lineStyle(3, 0xf06450, 0.8);
+    this.mapBorder.strokeRect(x, y, width, height);
   }
 
   /** 应用权威快照：本地校正 + 远端插值 + 敌人/投射物/升级/障碍渲染 + HUD 事件。 */
@@ -587,7 +753,7 @@ export class WorldScene extends Phaser.Scene {
     // 敌人渲染（全量对齐；M3-02 素材纹理 + tint/缩放 + 血条 + 精英金框 + 危险预警）
     this.syncEnemies(snapshot.enemies);
     // 投射物渲染（全量对齐；M3-02 按 weaponId 选纹理）
-    this.syncProjectiles(snapshot.projectiles);
+    this.syncProjectiles(snapshot.projectiles, snapshot.players);
   }
 
   /** 敌人全量对齐渲染（M3-02）。 */
@@ -740,11 +906,14 @@ export class WorldScene extends Phaser.Scene {
       y: number;
       radius: number;
     }>,
+    players: Array<{ sessionId: string; x: number; y: number }>,
   ): void {
+    const playerSnapshots = new Map(players.map((player) => [player.sessionId, player]));
     const ids = new Set(projectiles.map((p) => p.id));
     for (const [id, render] of this.projectiles) {
       if (!ids.has(id)) {
         render.sprite.destroy();
+        render.glow?.destroy();
         this.projectiles.delete(id);
       }
     }
@@ -757,23 +926,77 @@ export class WorldScene extends Phaser.Scene {
         const tex = TEX_PROJECTILE[weaponId] ?? TEX_PROJECTILE.weapon_crossbow ?? "projectile_bolt";
         const tint = PROJECTILE_TINT[weaponId] ?? 0xffffff;
         const scale = PROJECTILE_SCALE[weaponId] ?? 1;
+        const orbiting = weaponId === "weapon_orbiting_blade";
+        const ownerSnapshot = playerSnapshots.get(p.ownerId);
+        const ownerRendered = this.renderedPlayerPosition(p.ownerId) ?? ownerSnapshot;
+        const initialTarget =
+          orbiting && ownerSnapshot && ownerRendered
+            ? orbitBladeRenderTarget(ownerRendered, ownerSnapshot, p)
+            : p;
+        const orbitOffsetX = ownerSnapshot ? p.x - ownerSnapshot.x : 0;
+        const orbitOffsetY = ownerSnapshot ? p.y - ownerSnapshot.y : 0;
         let sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle;
         if (this.textures.exists(tex)) {
-          sprite = this.add.image(p.x, p.y, tex);
+          sprite = this.add.image(initialTarget.x, initialTarget.y, tex);
           tintSprite(sprite, tint);
-          if (scale !== 1) {
-            sprite.setScale(scale);
-          }
+          sprite.setScale(orbiting ? orbitBladeVisualScale(p.radius) : scale);
         } else {
-          sprite = this.add.rectangle(p.x, p.y, p.radius * 2, p.radius * 2, tint);
+          sprite = this.add.rectangle(
+            initialTarget.x,
+            initialTarget.y,
+            p.radius * 2,
+            p.radius * 2,
+            tint,
+          );
         }
+        sprite.setDepth(orbiting ? 720 : 500);
         this.worldFx.add(sprite);
+        const glow = orbiting
+          ? this.add
+              .circle(initialTarget.x, initialTarget.y, Math.max(17, p.radius + 5), 0xffc857, 0.34)
+              .setDepth(710)
+          : null;
+        if (glow) {
+          glow.setStrokeStyle(2, 0xfff0b8, 0.72);
+          this.worldFx.addAt(glow, Math.max(0, this.worldFx.getIndex(sprite)));
+        }
         const spin =
-          weaponId === "weapon_boomerang" ? 9 : weaponId === "weapon_arcane_pulse" ? 5 : 0;
-        render = { sprite, spin };
+          weaponId === "weapon_orbiting_blade"
+            ? 13
+            : weaponId === "weapon_boomerang"
+              ? 9
+              : weaponId === "weapon_arcane_pulse"
+                ? 5
+                : 0;
+        render = {
+          sprite,
+          spin,
+          orbiting,
+          ownerId: p.ownerId,
+          targetX: p.x,
+          targetY: p.y,
+          orbitOffsetX,
+          orbitOffsetY,
+          targetOrbitOffsetX: orbitOffsetX,
+          targetOrbitOffsetY: orbitOffsetY,
+          glow,
+        };
         this.projectiles.set(p.id, render);
       }
-      render.sprite.setPosition(p.x, p.y);
+      render.ownerId = p.ownerId;
+      render.targetX = p.x;
+      render.targetY = p.y;
+      if (render.orbiting) {
+        const ownerSnapshot = playerSnapshots.get(p.ownerId);
+        if (ownerSnapshot) {
+          render.targetOrbitOffsetX = p.x - ownerSnapshot.x;
+          render.targetOrbitOffsetY = p.y - ownerSnapshot.y;
+        }
+        render.sprite.setScale(orbitBladeVisualScale(p.radius));
+        render.glow?.setRadius(Math.max(17, p.radius + 5));
+      } else {
+        render.sprite.setPosition(p.x, p.y);
+      }
     }
   }
 
@@ -783,6 +1006,14 @@ export class WorldScene extends Phaser.Scene {
       const pos = interpolator.sample(now);
       rect.setPosition(pos.x, pos.y);
     }
+  }
+
+  private renderedPlayerPosition(sessionId: string): Position | null {
+    if (sessionId === this.localSessionId) {
+      return { x: this.player.x, y: this.player.y };
+    }
+    const remote = this.remotePlayers.get(sessionId)?.rect;
+    return remote ? { x: remote.x, y: remote.y } : null;
   }
 
   /**

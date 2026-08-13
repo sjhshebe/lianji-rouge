@@ -120,6 +120,18 @@ export const WeaponBehaviorSchema = z.discriminatedUnion("type", [
       intervalMs: positiveInt,
     })
     .strict(),
+  // 环绕飞刃：作为常驻副武器绕角色旋转，服务端按刀刃位置判定命中
+  z
+    .object({
+      type: z.literal("orbit"),
+      /** 基础轨道半径 px。 */
+      orbitRadius: positiveFinite,
+      /** 基础角速度 rad/s。 */
+      angularSpeed: positiveFinite,
+      /** 同一把飞刃再次命中同一敌人的最短间隔毫秒。 */
+      hitIntervalMs: positiveInt,
+    })
+    .strict(),
 ]);
 
 /** 武器基础数值。 */
@@ -159,7 +171,7 @@ export const WeaponConfigSchema = z
   })
   .strict()
   .superRefine((weapon, ctx) => {
-    // 直线/回旋刃需要投射物速度与半径；光环不需要
+    // 直线/回旋刃需要投射物速度与半径；环刃只需要碰撞半径；光环均不需要
     if (weapon.behavior.type === "projectile" || weapon.behavior.type === "boomerang") {
       if (weapon.base.projectileSpeed <= 0) {
         ctx.addIssue({
@@ -175,6 +187,13 @@ export const WeaponConfigSchema = z
           message: `${weapon.id}（${weapon.behavior.type}）需要 projectileRadius > 0`,
         });
       }
+    }
+    if (weapon.behavior.type === "orbit" && weapon.base.projectileRadius <= 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["base", "projectileRadius"],
+        message: `${weapon.id}（orbit）需要 projectileRadius > 0`,
+      });
     }
   });
 
@@ -389,6 +408,18 @@ export const UpgradeEffectSchema = z
     critChancePercent: nonNegativeFinite.optional(),
     /** 暴击倍率百分比增量（如 20 = +20% 暴击伤害）。 */
     critMultiplierPercent: nonNegativeFinite.optional(),
+    /** 环绕飞刃数量增量；首次获得即解锁技能。 */
+    orbitBladeCount: positiveInt.optional(),
+    /** 每把环绕飞刃的伤害增量。 */
+    orbitBladeDamage: positiveFinite.optional(),
+    /** 环绕轨道半径增量 px。 */
+    orbitBladeRadius: positiveFinite.optional(),
+    /** 飞刃碰撞半径增量 px。 */
+    orbitBladeSize: positiveFinite.optional(),
+    /** 环绕角速度增量 rad/s。 */
+    orbitBladeSpeed: positiveFinite.optional(),
+    /** 命中间隔增量 ms；负值表示攻击频率提升。 */
+    orbitBladeHitCooldownMs: z.number().finite().optional(),
   })
   .strict();
 

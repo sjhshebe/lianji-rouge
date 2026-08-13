@@ -16,6 +16,7 @@ import {
   type UpgradeConfig,
   type WeaponConfig,
 } from "./schemas.js";
+import { CONTENT_VERSION } from "./content-version.js";
 
 /** 游侠（M2-01 首个角色；M3 启用被动与主动技能，文档 3.8：输出/机动）。 */
 export const RANGER: CharacterConfig = {
@@ -113,6 +114,32 @@ export const ARCANE_PULSE: WeaponConfig = {
     icon: "icon_weapon_arcane_pulse",
     projectile: "projectile_pulse",
     sound: "sfx_pulse_ring",
+  },
+};
+
+/** 环绕飞刃（常驻副武器）：由升级解锁，不替换角色当前主武器。 */
+export const ORBITING_BLADE: WeaponConfig = {
+  id: "weapon_orbiting_blade",
+  contentVersion: 1,
+  displayNameKey: "weapon.orbiting_blade.name",
+  base: {
+    damage: 9,
+    cooldownMs: 450,
+    projectileSpeed: 0,
+    range: 76,
+    pierce: 0,
+    projectileRadius: 13,
+  },
+  behavior: {
+    type: "orbit",
+    orbitRadius: 76,
+    angularSpeed: 2.6,
+    hitIntervalMs: 450,
+  },
+  assetKeys: {
+    icon: "projectile_orbiting_blade",
+    projectile: "projectile_orbiting_blade",
+    sound: "sfx_orbiting_blade_hit",
   },
 };
 
@@ -543,11 +570,72 @@ export const UPGRADE_TEAM_HEAL_OVERFLOW: UpgradeConfig = {
   effect: { killHeal: 1 },
 };
 
-/** M3-01 内容包：2 角色、3 武器、5 敌人、4 词缀、1 Boss、20 升级项、18 分钟局长。 */
+// ---------- 环绕飞刃技能链 ----------
+
+export const UPGRADE_ORBIT_BLADE: UpgradeConfig = {
+  id: "up_orbit_blade",
+  contentVersion: 1,
+  displayNameKey: "upgrade.orbit_blade.name",
+  descriptionKey: "upgrade.orbit_blade.desc",
+  maxLevel: 1,
+  tags: ["skill", "orbit", "unlock"],
+  weight: 140,
+  effect: { orbitBladeCount: 1 },
+};
+
+export const UPGRADE_ORBIT_BLADE_COUNT: UpgradeConfig = {
+  id: "up_orbit_blade_count",
+  contentVersion: 1,
+  displayNameKey: "upgrade.orbit_blade_count.name",
+  descriptionKey: "upgrade.orbit_blade_count.desc",
+  maxLevel: 3,
+  prereq: { upgradeId: "up_orbit_blade", level: 1 },
+  tags: ["skill", "orbit"],
+  weight: 70,
+  effect: { orbitBladeCount: 1 },
+};
+
+export const UPGRADE_ORBIT_BLADE_DAMAGE: UpgradeConfig = {
+  id: "up_orbit_blade_damage",
+  contentVersion: 1,
+  displayNameKey: "upgrade.orbit_blade_damage.name",
+  descriptionKey: "upgrade.orbit_blade_damage.desc",
+  maxLevel: 4,
+  prereq: { upgradeId: "up_orbit_blade", level: 1 },
+  tags: ["skill", "orbit"],
+  weight: 75,
+  effect: { orbitBladeDamage: 5 },
+};
+
+export const UPGRADE_ORBIT_BLADE_REACH: UpgradeConfig = {
+  id: "up_orbit_blade_reach",
+  contentVersion: 1,
+  displayNameKey: "upgrade.orbit_blade_reach.name",
+  descriptionKey: "upgrade.orbit_blade_reach.desc",
+  maxLevel: 3,
+  prereq: { upgradeId: "up_orbit_blade", level: 1 },
+  tags: ["skill", "orbit", "area"],
+  weight: 60,
+  effect: { orbitBladeRadius: 14, orbitBladeSize: 2 },
+};
+
+export const UPGRADE_ORBIT_BLADE_HASTE: UpgradeConfig = {
+  id: "up_orbit_blade_haste",
+  contentVersion: 1,
+  displayNameKey: "upgrade.orbit_blade_haste.name",
+  descriptionKey: "upgrade.orbit_blade_haste.desc",
+  maxLevel: 3,
+  prereq: { upgradeId: "up_orbit_blade", level: 1 },
+  tags: ["skill", "orbit"],
+  weight: 60,
+  effect: { orbitBladeSpeed: 0.6, orbitBladeHitCooldownMs: -50 },
+};
+
+/** 默认内容包：2 角色、4 武器、5 敌人、4 词缀、1 Boss、25 升级项、18 分钟局长。 */
 export const DEFAULT_CONTENT: ContentBundle = {
-  contentVersion: 3,
+  contentVersion: CONTENT_VERSION,
   characters: [RANGER, GUARDIAN],
-  weapons: [CROSSBOW, BOOMERANG, ARCANE_PULSE],
+  weapons: [CROSSBOW, BOOMERANG, ARCANE_PULSE, ORBITING_BLADE],
   enemies: [CHASER, CHARGER, SHOOTER, TANK, SUPPORT],
   upgrades: [
     UPGRADE_DAMAGE,
@@ -570,6 +658,11 @@ export const DEFAULT_CONTENT: ContentBundle = {
     UPGRADE_PULSE_COOLDOWN,
     UPGRADE_BOOMERANG_SIZE,
     UPGRADE_TEAM_HEAL_OVERFLOW,
+    UPGRADE_ORBIT_BLADE,
+    UPGRADE_ORBIT_BLADE_COUNT,
+    UPGRADE_ORBIT_BLADE_DAMAGE,
+    UPGRADE_ORBIT_BLADE_REACH,
+    UPGRADE_ORBIT_BLADE_HASTE,
   ],
   affixes: [AFFIX_BRUTE, AFFIX_SWIFT, AFFIX_TOXIC, AFFIX_ARMORED],
   boss: BOSS,

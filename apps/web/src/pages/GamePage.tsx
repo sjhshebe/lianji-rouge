@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from "react";
+import { CONTENT_VERSION } from "@roguelink/content-schema/version";
 import type { EventBridge } from "../bridge/event-bridge.js";
 import { HUD } from "../components/HUD.js";
 import { LatencyBadge } from "../components/LatencyBadge.js";
@@ -64,7 +65,7 @@ export function GamePage({
       screenShake: settings.screenShake,
       damageNumbers: settings.damageNumbers,
     });
-    network.sendLoaded(1);
+    network.sendLoaded(CONTENT_VERSION);
   }, [bridge, network, settings.damageNumbers, settings.screenShake]);
 
   return (

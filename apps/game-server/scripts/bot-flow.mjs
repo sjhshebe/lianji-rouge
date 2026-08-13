@@ -13,6 +13,7 @@
  */
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { CONTENT_VERSION } from "@roguelink/content-schema/version";
 import { createApp } from "../dist/app.js";
 import { createGameServer } from "../dist/game-server.js";
 import { SeatRegistry } from "../dist/rooms/seat-registry.js";
@@ -62,7 +63,7 @@ async function startMatch(rooms, hostRoom) {
   hostRoom.send("lobby.start");
   await sleep(200);
   for (const { room } of rooms) {
-    room.send("client.loaded", { contentVersion: 1 });
+    room.send("client.loaded", { contentVersion: CONTENT_VERSION });
   }
   await sleep(500);
   for (const { room } of rooms) {

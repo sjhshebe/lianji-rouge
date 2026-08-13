@@ -8,3 +8,4 @@
 
 export * from "./schemas.js";
 export * from "./content.js";
+export * from "./content-version.js";

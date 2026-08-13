@@ -12,6 +12,7 @@ import {
   LobbySetReadyMessageSchema,
   LobbyStartMessageSchema,
   RoomNoticeMessageSchema,
+  RunEndedMessageSchema,
   ServerNoticeMessageSchema,
   ServerPongMessageSchema,
   SessionReplacedMessageSchema,
@@ -129,9 +130,18 @@ describe("各消息 Schema", () => {
         seed: 42,
         serverTickRate: 20,
         durationMs: 1_080_000,
+        bounds: { x: 0, y: 0, width: 3840, height: 2160 },
         players,
       }).success,
     ).toBe(true);
+    expect(
+      GameStartedMessageSchema.safeParse({
+        seed: 42,
+        serverTickRate: 20,
+        bounds: { x: 0, y: 0, width: 0, height: 2160 },
+        players,
+      }).success,
+    ).toBe(false);
     expect(
       GameStartedMessageSchema.safeParse({
         seed: 42,
@@ -181,6 +191,36 @@ describe("各消息 Schema", () => {
         position: { x: NaN, y: 0 },
       }).success,
     ).toBe(false);
+  });
+
+  it("run.ended：兼容旧消息并严格校验可选构筑", () => {
+    const base = {
+      outcome: "victory" as const,
+      durationMs: 180_000,
+      stats: { kills: 12, revives: 1 },
+    };
+    const entry = {
+      playerId: "s1",
+      displayName: "玩家一",
+      characterId: "ranger",
+      weaponId: "weapon_crossbow",
+      upgrades: { up_damage: 2 },
+    };
+
+    expect(RunEndedMessageSchema.safeParse(base).success).toBe(true);
+    expect(RunEndedMessageSchema.safeParse({ ...base, build: [entry] }).success).toBe(true);
+    expect(
+      RunEndedMessageSchema.safeParse({ ...base, build: [{ ...entry, extra: true }] }).success,
+    ).toBe(false);
+    expect(
+      RunEndedMessageSchema.safeParse({
+        ...base,
+        build: [{ ...entry, upgrades: { up_damage: -1 } }],
+      }).success,
+    ).toBe(false);
+    expect(RunEndedMessageSchema.safeParse({ ...base, build: Array(5).fill(entry) }).success).toBe(
+      false,
+    );
   });
 
   it("client.ping / server.pong（延迟探测）", () => {

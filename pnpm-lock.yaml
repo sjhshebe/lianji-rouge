@@ -79,6 +79,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@roguelink/content-schema':
+        specifier: workspace:*
+        version: link:../../packages/content-schema
       '@roguelink/movement':
         specifier: workspace:*
         version: link:../../packages/movement

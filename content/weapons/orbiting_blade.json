@@ -1,0 +1,24 @@
+{
+  "id": "weapon_orbiting_blade",
+  "contentVersion": 1,
+  "displayNameKey": "weapon.orbiting_blade.name",
+  "base": {
+    "damage": 9,
+    "cooldownMs": 450,
+    "projectileSpeed": 0,
+    "range": 76,
+    "pierce": 0,
+    "projectileRadius": 13
+  },
+  "behavior": {
+    "type": "orbit",
+    "orbitRadius": 76,
+    "angularSpeed": 2.6,
+    "hitIntervalMs": 450
+  },
+  "assetKeys": {
+    "icon": "projectile_orbiting_blade",
+    "projectile": "projectile_orbiting_blade",
+    "sound": "sfx_orbiting_blade_hit"
+  }
+}

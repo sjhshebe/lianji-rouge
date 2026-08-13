@@ -1,0 +1,11 @@
+{
+  "id": "up_orbit_blade_count",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.orbit_blade_count.name",
+  "descriptionKey": "upgrade.orbit_blade_count.desc",
+  "maxLevel": 3,
+  "prereq": { "upgradeId": "up_orbit_blade", "level": 1 },
+  "tags": ["skill", "orbit"],
+  "weight": 70,
+  "effect": { "orbitBladeCount": 1 }
+}

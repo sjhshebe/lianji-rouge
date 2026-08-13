@@ -13,6 +13,7 @@
  */
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { CONTENT_VERSION } from "@roguelink/content-schema/version";
 import { createApp } from "../dist/app.js";
 import { createGameServer } from "../dist/game-server.js";
 import { SeatRegistry } from "../dist/rooms/seat-registry.js";
@@ -96,7 +97,7 @@ try {
   await sleep(100);
   room.send("lobby.start");
   await sleep(100);
-  room.send("client.loaded", { contentVersion: 1 });
+  room.send("client.loaded", { contentVersion: CONTENT_VERSION });
   await sleep(300);
   console.log(`✓ 已进入 IN_GAME（phase=${room.state.phase}）`);
 

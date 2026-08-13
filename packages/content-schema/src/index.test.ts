@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CONTENT_VERSION,
   DEFAULT_CONTENT,
   VALIDATED_CONTENT,
   getAffix,
@@ -11,17 +12,18 @@ import {
 } from "./index.js";
 
 describe("@roguelink/content-schema M2/M3", () => {
-  it("导出默认内容包：2 角色、3 武器、5 敌人、≥19 升级、词缀与 Boss（M3 交付物）", () => {
+  it("导出默认内容包：2 角色、4 武器、5 敌人、≥24 升级、词缀与 Boss", () => {
     expect(DEFAULT_CONTENT.characters).toHaveLength(2);
-    expect(DEFAULT_CONTENT.weapons).toHaveLength(3);
+    expect(DEFAULT_CONTENT.weapons).toHaveLength(4);
     expect(DEFAULT_CONTENT.enemies).toHaveLength(5);
-    expect(DEFAULT_CONTENT.upgrades.length).toBeGreaterThanOrEqual(19);
+    expect(DEFAULT_CONTENT.upgrades.length).toBeGreaterThanOrEqual(24);
     expect(DEFAULT_CONTENT.affixes.length).toBeGreaterThanOrEqual(2);
     expect(DEFAULT_CONTENT.boss).toBeDefined();
   });
 
   it("内容常量通过 Schema 校验（VALIDATED_CONTENT 可被读取）", () => {
     expect(VALIDATED_CONTENT.contentVersion).toBeGreaterThanOrEqual(3);
+    expect(VALIDATED_CONTENT.contentVersion).toBe(CONTENT_VERSION);
     expect(getCharacter("ranger")?.base.maxHp).toBeGreaterThan(0);
     expect(getCharacter("guardian")?.active?.kind).toBe("shield");
     expect(getWeapon("weapon_crossbow")?.base.damage).toBeGreaterThan(0);
@@ -33,6 +35,7 @@ describe("@roguelink/content-schema M2/M3", () => {
     expect(getCharacter("guardian")?.passive?.maxHpPercent).toBe(20);
     expect(getWeapon("weapon_boomerang")?.behavior.type).toBe("boomerang");
     expect(getWeapon("weapon_arcane_pulse")?.behavior.type).toBe("aura");
+    expect(getWeapon("weapon_orbiting_blade")?.behavior.type).toBe("orbit");
     expect(getEnemy("enemy_charger")?.behavior.type).toBe("charger");
     expect(getEnemy("enemy_support")?.behavior.type).toBe("support");
   });
@@ -48,6 +51,7 @@ describe("@roguelink/content-schema M2/M3", () => {
     expect(tags.has("general")).toBe(true);
     expect(tags.has("coop")).toBe(true);
     expect(tags.has("area")).toBe(true); // 联动② 范围+击退
+    expect(tags.has("orbit")).toBe(true);
   });
 
   it("词缀与 Boss 可查询（M3）", () => {

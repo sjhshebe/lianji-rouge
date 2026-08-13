@@ -349,13 +349,36 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
       if (typeof message !== "object" || message === null) {
         return;
       }
-      const { obstacles, durationMs, serverTickRate } = message as {
+      const { obstacles, bounds, durationMs, serverTickRate } = message as {
         obstacles?: Array<{ id: string; x: number; y: number; width: number; height: number }>;
+        bounds?: { x?: unknown; y?: unknown; width?: unknown; height?: unknown };
         durationMs?: unknown;
         serverTickRate?: unknown;
       };
       if (Array.isArray(obstacles)) {
-        bridge.emit("game:map_loaded", { obstacles });
+        const validBounds =
+          bounds &&
+          typeof bounds.x === "number" &&
+          Number.isFinite(bounds.x) &&
+          typeof bounds.y === "number" &&
+          Number.isFinite(bounds.y) &&
+          typeof bounds.width === "number" &&
+          Number.isFinite(bounds.width) &&
+          bounds.width > 0 &&
+          typeof bounds.height === "number" &&
+          Number.isFinite(bounds.height) &&
+          bounds.height > 0
+            ? {
+                x: bounds.x,
+                y: bounds.y,
+                width: bounds.width,
+                height: bounds.height,
+              }
+            : undefined;
+        bridge.emit(
+          "game:map_loaded",
+          validBounds ? { obstacles, bounds: validBounds } : { obstacles },
+        );
       }
       if (
         typeof durationMs === "number" &&
