@@ -24,6 +24,8 @@ RUN pnpm install --frozen-lockfile --offline
 FROM deps AS build
 # 先构建共享库包（movement/protocol/content-schema），下游 app 的 tsc 才能解析 @roguelink/* 类型
 RUN pnpm -r --filter "./packages/**" build
+# prisma client 由 schema 生成（不依赖数据库），否则 tsc 报 @prisma/client 无 PrismaClient
+RUN pnpm --filter @roguelink/game-server db:generate
 RUN pnpm --filter @roguelink/game-server build
 
 # ===== 部署层：提取该包的生产依赖（不含 devDependencies） =====

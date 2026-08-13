@@ -38,6 +38,11 @@ jobs:
       - name: 构建共享库包
         run: pnpm -r --filter "./packages/**" build
 
+      # prisma client 由 schema 生成（不依赖数据库），干净环境需先 generate
+      # 否则 game-server typecheck 报 @prisma/client 无 PrismaClient 导出。
+      - name: 生成 Prisma Client
+        run: pnpm --filter @roguelink/game-server db:generate
+
       - name: 类型检查
         run: pnpm typecheck
 
