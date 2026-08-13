@@ -1,0 +1,41 @@
+{
+  "id": "boss_overlord",
+  "contentVersion": 1,
+  "displayNameKey": "enemy.boss.name",
+  "base": {
+    "maxHp": 900,
+    "moveSpeed": 45,
+    "radius": 42,
+    "contactDamage": 20,
+    "xpValue": 0,
+    "hpScalePerExtraPlayer": 0.55
+  },
+  "abilities": [
+    {
+      "id": "boss_sweep",
+      "kind": "sweep",
+      "cooldownMs": 5000,
+      "sweepRadius": 180,
+      "sweepDamage": 25,
+      "phase": 1
+    },
+    {
+      "id": "boss_ring",
+      "kind": "bullet_ring",
+      "cooldownMs": 4000,
+      "ringCount": 16,
+      "ringSpeed": 260,
+      "ringDamage": 12,
+      "phase": 1
+    },
+    {
+      "id": "boss_summon",
+      "kind": "summon",
+      "cooldownMs": 9000,
+      "summonCount": 3,
+      "summonEnemyId": "enemy_chaser",
+      "phase": 2
+    }
+  ],
+  "assetKeys": { "sprite": "sprite_enemy_boss" }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "up_boomerang_size",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.boomerang_size.name",
+  "descriptionKey": "upgrade.boomerang_size.desc",
+  "maxLevel": 3,
+  "tags": ["weapon", "boomerang"],
+  "weight": 45,
+  "effect": { "range": 30, "damage": 2 }
+}

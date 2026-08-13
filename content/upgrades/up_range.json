@@ -1,0 +1,10 @@
+{
+  "id": "up_range",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.range.name",
+  "descriptionKey": "upgrade.range.desc",
+  "maxLevel": 4,
+  "tags": ["weapon", "area"],
+  "weight": 55,
+  "effect": { "range": 20 }
+}

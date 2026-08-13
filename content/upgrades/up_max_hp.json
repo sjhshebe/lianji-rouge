@@ -1,0 +1,10 @@
+{
+  "id": "up_max_hp",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.max_hp.name",
+  "descriptionKey": "upgrade.max_hp.desc",
+  "maxLevel": 5,
+  "tags": ["general"],
+  "weight": 80,
+  "effect": { "maxHp": 20 }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "up_projectile_speed",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.projectile_speed.name",
+  "descriptionKey": "upgrade.projectile_speed.desc",
+  "maxLevel": 3,
+  "tags": ["weapon", "crossbow"],
+  "weight": 60,
+  "effect": { "projectileSpeed": 120 }
+}

@@ -1,0 +1,19 @@
+{
+  "id": "weapon_boomerang",
+  "contentVersion": 1,
+  "displayNameKey": "weapon.boomerang.name",
+  "base": {
+    "damage": 18,
+    "cooldownMs": 700,
+    "projectileSpeed": 480,
+    "range": 420,
+    "pierce": 0,
+    "projectileRadius": 10
+  },
+  "behavior": { "type": "boomerang", "returnSpeedMultiplier": 1.4, "maxDistance": 420 },
+  "assetKeys": {
+    "icon": "icon_weapon_boomerang",
+    "projectile": "projectile_boomerang",
+    "sound": "sfx_boomerang_throw"
+  }
+}

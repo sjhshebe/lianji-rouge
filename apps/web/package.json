@@ -1,0 +1,28 @@
+{
+  "name": "@roguelink/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "网页客户端：React、Phaser、页面与网络客户端（当前为 React 最小骨架）",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@roguelink/movement": "workspace:*",
+    "@roguelink/protocol": "workspace:*",
+    "colyseus.js": "0.16.22",
+    "phaser": "3.90.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "@vitejs/plugin-react": "6.0.5",
+    "vite": "8.2.1"
+  }
+}

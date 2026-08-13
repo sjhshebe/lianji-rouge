@@ -1,0 +1,19 @@
+{
+  "id": "weapon_crossbow",
+  "contentVersion": 2,
+  "displayNameKey": "weapon.crossbow.name",
+  "base": {
+    "damage": 12,
+    "cooldownMs": 350,
+    "projectileSpeed": 620,
+    "range": 720,
+    "pierce": 0,
+    "projectileRadius": 6
+  },
+  "behavior": { "type": "projectile" },
+  "assetKeys": {
+    "icon": "icon_weapon_crossbow",
+    "projectile": "projectile_bolt",
+    "sound": "sfx_crossbow_fire"
+  }
+}

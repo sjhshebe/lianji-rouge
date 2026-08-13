@@ -1,0 +1,10 @@
+{
+  "id": "affix_armored",
+  "contentVersion": 1,
+  "displayNameKey": "affix.armored.name",
+  "hpMultiplier": 1.6,
+  "speedMultiplier": 0.9,
+  "damageMultiplier": 1.2,
+  "xpMultiplier": 2,
+  "kind": "armored"
+}

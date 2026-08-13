@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# pre-commit 快检：类型检查 + Lint + 格式化 + 单测。
+# 失败时阻止提交。完整 CI（含构建与锁文件校验）由 pre-push 与 pnpm ci:check 负责。
+set -uo pipefail
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+if ! command -v pnpm >/dev/null 2>&1; then
+  echo "⚠️  [pre-commit] 未检测到 pnpm，跳过自动检查" >&2
+  exit 0
+fi
+
+if [ ! -d node_modules ]; then
+  echo "⚠️  [pre-commit] 依赖未安装（node_modules 不存在），请先运行 pnpm install" >&2
+  exit 0
+fi
+
+echo "▶ [pre-commit] 运行快检（typecheck + lint + format + test）..."
+
+pnpm typecheck || { echo "✖ [pre-commit] 类型检查失败" >&2; exit 1; }
+pnpm lint || { echo "✖ [pre-commit] Lint 失败" >&2; exit 1; }
+pnpm format:check || { echo "✖ [pre-commit] 格式化检查失败，请运行 pnpm format" >&2; exit 1; }
+pnpm test || { echo "✖ [pre-commit] 单元测试失败" >&2; exit 1; }
+
+echo "✓ [pre-commit] 快检通过"

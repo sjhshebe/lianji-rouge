@@ -1,0 +1,10 @@
+{
+  "id": "up_knockback",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.knockback.name",
+  "descriptionKey": "upgrade.knockback.desc",
+  "maxLevel": 3,
+  "tags": ["weapon", "area"],
+  "weight": 45,
+  "effect": { "knockback": 30 }
+}

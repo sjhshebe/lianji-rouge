@@ -1,0 +1,10 @@
+{
+  "id": "up_damage",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.damage.name",
+  "descriptionKey": "upgrade.damage.desc",
+  "maxLevel": 5,
+  "tags": ["weapon", "crossbow"],
+  "weight": 100,
+  "effect": { "damage": 3 }
+}

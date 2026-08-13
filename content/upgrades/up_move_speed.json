@@ -1,0 +1,10 @@
+{
+  "id": "up_move_speed",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.move_speed.name",
+  "descriptionKey": "upgrade.move_speed.desc",
+  "maxLevel": 3,
+  "tags": ["general"],
+  "weight": 60,
+  "effect": { "moveSpeed": 18 }
+}

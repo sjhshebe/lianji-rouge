@@ -1,0 +1,11 @@
+{
+  "id": "up_crit_multiplier",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.crit_multiplier.name",
+  "descriptionKey": "upgrade.crit_multiplier.desc",
+  "maxLevel": 3,
+  "tags": ["general"],
+  "weight": 40,
+  "prereq": { "upgradeId": "up_crit_chance", "level": 2 },
+  "effect": { "critMultiplierPercent": 20 }
+}

@@ -1,0 +1,9 @@
+# pnpm workspace 定义：apps 为可运行应用，packages 为共享库
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm v10+：pnpm deploy 要求注入模式，输出自包含的 node_modules（供 Docker 运行时阶段使用）
+injectWorkspacePackages: true
+onlyBuiltDependencies:
+  - "@prisma/client"

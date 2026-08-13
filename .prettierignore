@@ -1,0 +1,5 @@
+node_modules
+dist
+coverage
+pnpm-lock.yaml
+docs/网页联机肉鸽游戏_初步开发文档.md

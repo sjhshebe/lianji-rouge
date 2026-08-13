@@ -1,0 +1,10 @@
+{
+  "id": "up_kill_heal",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.kill_heal.name",
+  "descriptionKey": "upgrade.kill_heal.desc",
+  "maxLevel": 3,
+  "tags": ["coop"],
+  "weight": 50,
+  "effect": { "killHeal": 2 }
+}

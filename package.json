@@ -1,0 +1,36 @@
+{
+  "name": "roguelink",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Project RogueLink — 2D 俯视角多人合作网页肉鸽游戏（pnpm workspace monorepo）",
+  "type": "module",
+  "packageManager": "pnpm@10.28.2",
+  "engines": {
+    "node": ">=22.12.0",
+    "pnpm": ">=10.0.0 <11"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "dev": "pnpm -r --parallel --stream dev",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "pnpm -r clean",
+    "ci:check": "pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build && bash scripts/ci/check-secrets.sh && bash scripts/ci/check-assets.sh",
+    "db:migrate": "pnpm --filter @roguelink/game-server db:migrate"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@types/node": "24.13.3",
+    "eslint": "9.39.5",
+    "globals": "17.11.0",
+    "jsdom": "^26.1.0",
+    "prettier": "3.9.6",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.67.0",
+    "vitest": "4.1.10"
+  }
+}

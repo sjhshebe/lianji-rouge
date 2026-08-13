@@ -1,0 +1,23 @@
+{
+  "name": "@roguelink/movement",
+  "version": "0.0.0",
+  "private": true,
+  "description": "共享基础运动数学：移动归一化、速度上限、位移计算与边界碰撞钳制（M1-06）",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist"
+  }
+}

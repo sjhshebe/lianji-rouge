@@ -1,0 +1,11 @@
+{
+  "id": "up_slow",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.slow.name",
+  "descriptionKey": "upgrade.slow.desc",
+  "maxLevel": 3,
+  "tags": ["weapon", "crossbow"],
+  "weight": 40,
+  "prereq": { "upgradeId": "up_pierce", "level": 1 },
+  "effect": { "slowPercent": 30, "slowDurationMs": 1500 }
+}

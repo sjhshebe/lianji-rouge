@@ -1,0 +1,10 @@
+{
+  "id": "up_crit_chance",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.crit_chance.name",
+  "descriptionKey": "upgrade.crit_chance.desc",
+  "maxLevel": 5,
+  "tags": ["general"],
+  "weight": 55,
+  "effect": { "critChancePercent": 4 }
+}

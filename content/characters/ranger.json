@@ -1,0 +1,16 @@
+{
+  "id": "ranger",
+  "contentVersion": 2,
+  "displayNameKey": "character.ranger.name",
+  "base": {
+    "maxHp": 100,
+    "moveSpeed": 220,
+    "radius": 16,
+    "critChancePercent": 5,
+    "critMultiplierPercent": 150,
+    "pickupRadius": 72
+  },
+  "passive": { "moveSpeedPercent": 8, "projectileSpeedPercent": 15 },
+  "active": { "kind": "dash", "cooldownMs": 4000, "dashDistance": 160, "dashDurationMs": 120 },
+  "assetKeys": { "sprite": "sprite_player_ranger" }
+}

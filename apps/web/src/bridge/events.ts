@@ -1,0 +1,121 @@
+/**
+ * React 与 Phaser 之间的类型化事件契约（文档 5.4）。
+ *
+ * 边界规则：
+ * - Phaser → React：世界渲染事件摘要（场景就绪、切换、玩家输入/位置节流快照）；
+ * - React → Phaser：游戏生命周期控制（开始/暂停/恢复/销毁）；
+ * - React 不逐帧保存世界状态，只接收事件摘要；Phaser 场景不直接发 HTTP。
+ */
+
+/** 全部事件映射：事件名 → 载荷类型。新增事件必须在此登记，保证两端类型一致。 */
+export interface BridgeEvents {
+  /** Phaser 世界场景就绪（首次 create 完成）。 */
+  "world:ready": { width: number; height: number };
+  /** 场景切换完成。 */
+  "scene:change": { from: string; to: string };
+  /** 玩家方向输入摘要（节流后，非逐帧）。 */
+  "player:input": { up: boolean; down: boolean; left: boolean; right: boolean };
+  /** 玩家位置快照（节流后，仅供 HUD/调试展示）。 */
+  "player:position": { x: number; y: number };
+  /** Phaser → React：本地玩家战斗状态（M2-01/M3，HUD 展示）。 */
+  "player:combat": {
+    hp: number;
+    maxHp: number;
+    level: number;
+    exp: number;
+    xpToNext: number;
+    kills: number;
+    downed: boolean;
+    activeCooldownMs: number;
+    shieldRemaining: number;
+  };
+  /** Phaser → React：本地玩家待选升级选项（M2-02；空数组表示关闭弹窗）。 */
+  "player:upgrade_options": { options: string[]; upgrades: Record<string, number> };
+  /** React → Phaser：M3 主动技能触发（Space）。 */
+  "game:active_skill": Record<string, never>;
+  /** React → Phaser：M3 交互（E，救援倒地队友）。 */
+  "game:interact": Record<string, never>;
+  /** React → Phaser：M3 地图障碍已加载（种子驱动，渲染用）。 */
+  "game:map_loaded": {
+    obstacles: Array<{ id: string; x: number; y: number; width: number; height: number }>;
+  };
+  /** React → Phaser：进入世界场景。 */
+  "game:start": Record<string, never>;
+  /** React → Phaser：暂停游戏循环。 */
+  "game:pause": Record<string, never>;
+  /** React → Phaser：恢复游戏循环。 */
+  "game:resume": Record<string, never>;
+  /** React → Phaser：销毁游戏实例（组件卸载）。 */
+  "game:destroy": Record<string, never>;
+
+  // ---------- 网络层（M1-07）----------
+
+  /** Phaser → React：请求发送一帧输入（seq 由场景维护）。 */
+  "net:send_input": {
+    seq: number;
+    moveX: number;
+    moveY: number;
+    aimX: number;
+    aimY: number;
+    buttons: number;
+  };
+  /** React → Phaser：网络已连接（携带本地 sessionId）。 */
+  "net:connected": { sessionId: string };
+  /** React → Phaser：网络断开/错误。 */
+  "net:disconnected": { reason: string };
+  /** React → Phaser：正在退避重连（携带第几次尝试，从 0 起）。 */
+  "net:reconnecting": { attempt: number };
+  /** React → Phaser：重连成功（携带本地 sessionId）。 */
+  "net:reconnected": { sessionId: string };
+  /** React → Phaser：本地到服务器的往返延迟（毫秒，延迟探测）。 */
+  "net:latency": { latencyMs: number };
+  /** React → Phaser：服务端通知本玩家进行升级三选一（权威选项在快照中）。 */
+  "net:upgrade_offer": Record<string, never>;
+  /** React → Phaser：临时结算结果（服务端权威，M2-03）。 */
+  "net:run_ended": {
+    outcome: "victory" | "defeat" | "abandoned";
+    durationMs: number;
+    stats: Record<string, number>;
+  };
+  /** React → Phaser：服务端权威快照（玩家/敌人/投射物/升级/障碍状态）。 */
+  "net:snapshot": {
+    /** 接收时刻（客户端本地毫秒时间戳，插值用）。 */
+    receivedAt: number;
+    players: Array<{
+      sessionId: string;
+      x: number;
+      y: number;
+      lastProcessedSeq: number;
+      hp: number;
+      maxHp: number;
+      level: number;
+      exp: number;
+      xpToNext: number;
+      kills: number;
+      upgrades: Record<string, number>;
+      pendingUpgradeOptions: string[];
+      downed: boolean;
+      radius: number;
+    }>;
+    enemies: Array<{
+      id: string;
+      typeId: string;
+      x: number;
+      y: number;
+      hp: number;
+      maxHp: number;
+      radius: number;
+      behaviorType: string;
+      affixIds: string[];
+    }>;
+    projectiles: Array<{ id: string; ownerId: string; x: number; y: number; radius: number }>;
+    /** M3 地图障碍（客户端渲染，种子驱动；由 game:map_loaded 单独下发）。 */
+    obstacles?: Array<{ id: string; x: number; y: number; width: number; height: number }>;
+  };
+}
+
+/** 事件名联合类型。 */
+export type BridgeEventName = keyof BridgeEvents;
+
+/** 单事件监听器。 */
+export type BridgeListener<K extends BridgeEventName> = (payload: BridgeEvents[K]) => void;

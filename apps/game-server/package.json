@@ -1,0 +1,32 @@
+{
+  "name": "@roguelink/game-server",
+  "version": "0.0.0",
+  "private": true,
+  "description": "游戏服务端：REST、Colyseus 房间与权威模拟（当前为 Express 最小骨架）",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "dev": "node --experimental-strip-types --watch src/index.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist",
+    "db:migrate": "prisma migrate dev",
+    "db:generate": "prisma generate"
+  },
+  "dependencies": {
+    "@colyseus/core": "0.17.42",
+    "@colyseus/schema": "4.0.30",
+    "@colyseus/ws-transport": "0.17.13",
+    "@prisma/client": "6.19.3",
+    "@roguelink/content-schema": "workspace:*",
+    "@roguelink/movement": "workspace:*",
+    "@roguelink/protocol": "workspace:*",
+    "express": "5.2.1"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "24.13.3",
+    "prisma": "6.19.3"
+  }
+}

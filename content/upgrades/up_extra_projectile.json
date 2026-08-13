@@ -1,0 +1,12 @@
+{
+  "id": "up_extra_projectile",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.extra_projectile.name",
+  "descriptionKey": "upgrade.extra_projectile.desc",
+  "maxLevel": 3,
+  "tags": ["weapon", "crossbow"],
+  "weight": 40,
+  "prereq": { "upgradeId": "up_fire_rate", "level": 2 },
+  "mutuallyExclusiveWith": ["up_pierce"],
+  "effect": { "extraProjectiles": 1 }
+}

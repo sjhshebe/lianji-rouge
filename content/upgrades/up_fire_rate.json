@@ -1,0 +1,10 @@
+{
+  "id": "up_fire_rate",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.fire_rate.name",
+  "descriptionKey": "upgrade.fire_rate.desc",
+  "maxLevel": 5,
+  "tags": ["weapon", "crossbow"],
+  "weight": 90,
+  "effect": { "cooldownMs": -40 }
+}

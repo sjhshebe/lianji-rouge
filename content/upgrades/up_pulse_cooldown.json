@@ -1,0 +1,10 @@
+{
+  "id": "up_pulse_cooldown",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.pulse_cooldown.name",
+  "descriptionKey": "upgrade.pulse_cooldown.desc",
+  "maxLevel": 4,
+  "tags": ["weapon", "arcane"],
+  "weight": 45,
+  "effect": { "cooldownMs": -100 }
+}

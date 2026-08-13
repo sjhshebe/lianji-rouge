@@ -1,0 +1,10 @@
+{
+  "id": "up_team_heal_overflow",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.team_heal_overflow.name",
+  "descriptionKey": "upgrade.team_heal_overflow.desc",
+  "maxLevel": 3,
+  "tags": ["coop"],
+  "weight": 40,
+  "effect": { "killHeal": 1 }
+}

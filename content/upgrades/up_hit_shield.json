@@ -1,0 +1,11 @@
+{
+  "id": "up_hit_shield",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.hit_shield.name",
+  "descriptionKey": "upgrade.hit_shield.desc",
+  "maxLevel": 3,
+  "tags": ["general"],
+  "weight": 45,
+  "prereq": { "upgradeId": "up_revive_heal", "level": 1 },
+  "effect": { "hitShieldAbsorb": 15 }
+}

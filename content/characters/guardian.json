@@ -1,0 +1,16 @@
+{
+  "id": "guardian",
+  "contentVersion": 1,
+  "displayNameKey": "character.guardian.name",
+  "base": {
+    "maxHp": 120,
+    "moveSpeed": 200,
+    "radius": 18,
+    "critChancePercent": 5,
+    "critMultiplierPercent": 150,
+    "pickupRadius": 72
+  },
+  "passive": { "maxHpPercent": 20, "reviveSpeedPercent": 30 },
+  "active": { "kind": "shield", "cooldownMs": 12000, "shieldDurationMs": 2500, "shieldAbsorb": 60 },
+  "assetKeys": { "sprite": "sprite_player_guardian" }
+}

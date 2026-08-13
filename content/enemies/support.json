@@ -1,0 +1,21 @@
+{
+  "id": "enemy_support",
+  "contentVersion": 1,
+  "displayNameKey": "enemy.support.name",
+  "base": {
+    "maxHp": 40,
+    "moveSpeed": 85,
+    "radius": 14,
+    "contactDamage": 5,
+    "xpValue": 9,
+    "hpScalePerExtraPlayer": 0.55
+  },
+  "behavior": {
+    "type": "support",
+    "auraRadius": 200,
+    "healCooldownMs": 3000,
+    "healAmount": 12,
+    "hastePercent": 20
+  },
+  "assetKeys": { "sprite": "sprite_enemy_support" }
+}

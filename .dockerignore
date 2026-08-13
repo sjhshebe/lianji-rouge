@@ -1,0 +1,18 @@
+# 构建上下文排除项（镜像不需要的目录与文件）
+node_modules
+**/node_modules
+**/dist
+**/coverage
+.git
+.github
+.codebuddy
+.githooks
+scripts
+tests
+docs
+assets
+content
+*.log
+.env
+.env.*
+!.env.example

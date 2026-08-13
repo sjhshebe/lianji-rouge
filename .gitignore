@@ -1,0 +1,38 @@
+# 依赖
+node_modules/
+.pnpm-store/
+
+# 构建产物
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# 环境变量（密钥不得入库，示例见 .env.example）
+.env
+.env.local
+.env.*.local
+
+# 日志
+*.log
+logs/
+
+# 临时文件
+_tmp_*
+
+# 编辑器 / OS
+.DS_Store
+.idea/
+*.swp
+
+# 素材原始压缩包（登记与许可证明见 docs/assets，原文件不提交）
+assets/raw/*.zip
+assets/raw/*.rar
+assets/raw/*.7z
+
+# 素材原始解压目录（仅提交 processed 与许可证明，文档 9）
+**/assets/raw/**/extracted/
+Thumbs.db
+
+# 本地工具目录（含本机路径与工作记忆，不提交）
+.workbuddy/

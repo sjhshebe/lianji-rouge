@@ -1,0 +1,15 @@
+{
+  "id": "enemy_chaser",
+  "contentVersion": 2,
+  "displayNameKey": "enemy.chaser.name",
+  "base": {
+    "maxHp": 30,
+    "moveSpeed": 110,
+    "radius": 14,
+    "contactDamage": 8,
+    "xpValue": 5,
+    "hpScalePerExtraPlayer": 0.55
+  },
+  "behavior": { "type": "chaser" },
+  "assetKeys": { "sprite": "sprite_enemy_chaser" }
+}

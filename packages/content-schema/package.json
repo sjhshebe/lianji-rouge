@@ -1,0 +1,26 @@
+{
+  "name": "@roguelink/content-schema",
+  "version": "0.0.0",
+  "private": true,
+  "description": "角色、武器、敌人、升级等内容配置定义（占位骨架，后续任务卡建立实际内容）",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "zod": "4.4.3"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "enemy_tank",
+  "contentVersion": 1,
+  "displayNameKey": "enemy.tank.name",
+  "base": {
+    "maxHp": 140,
+    "moveSpeed": 55,
+    "radius": 22,
+    "contactDamage": 12,
+    "xpValue": 14,
+    "hpScalePerExtraPlayer": 0.55
+  },
+  "behavior": { "type": "tank", "heavyCooldownMs": 3000, "heavyDamageMultiplier": 2 },
+  "assetKeys": { "sprite": "sprite_enemy_tank" }
+}

@@ -1,0 +1,21 @@
+{
+  "id": "enemy_charger",
+  "contentVersion": 1,
+  "displayNameKey": "enemy.charger.name",
+  "base": {
+    "maxHp": 45,
+    "moveSpeed": 90,
+    "radius": 15,
+    "contactDamage": 14,
+    "xpValue": 8,
+    "hpScalePerExtraPlayer": 0.55
+  },
+  "behavior": {
+    "type": "charger",
+    "windupMs": 800,
+    "chargeSpeed": 420,
+    "chargeDistance": 360,
+    "cooldownMs": 2600
+  },
+  "assetKeys": { "sprite": "sprite_enemy_charger" }
+}

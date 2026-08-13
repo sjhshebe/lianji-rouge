@@ -1,0 +1,10 @@
+{
+  "id": "up_pulse_radius",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.pulse_radius.name",
+  "descriptionKey": "upgrade.pulse_radius.desc",
+  "maxLevel": 4,
+  "tags": ["weapon", "arcane"],
+  "weight": 45,
+  "effect": { "range": 25 }
+}

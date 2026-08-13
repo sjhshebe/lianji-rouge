@@ -1,0 +1,10 @@
+{
+  "id": "up_revive_speed",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.revive_speed.name",
+  "descriptionKey": "upgrade.revive_speed.desc",
+  "maxLevel": 3,
+  "tags": ["coop"],
+  "weight": 50,
+  "effect": { "reviveSpeedPercent": 25 }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "up_pierce",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.pierce.name",
+  "descriptionKey": "upgrade.pierce.desc",
+  "maxLevel": 3,
+  "tags": ["weapon", "crossbow"],
+  "weight": 60,
+  "effect": { "pierce": 1 }
+}

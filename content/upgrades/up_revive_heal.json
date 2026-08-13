@@ -1,0 +1,10 @@
+{
+  "id": "up_revive_heal",
+  "contentVersion": 1,
+  "displayNameKey": "upgrade.revive_heal.name",
+  "descriptionKey": "upgrade.revive_heal.desc",
+  "maxLevel": 3,
+  "tags": ["coop"],
+  "weight": 45,
+  "effect": { "reviveHealPercent": 10 }
+}

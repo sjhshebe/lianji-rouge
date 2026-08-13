@@ -1,0 +1,10 @@
+{
+  "id": "affix_swift",
+  "contentVersion": 1,
+  "displayNameKey": "affix.swift.name",
+  "hpMultiplier": 1.2,
+  "speedMultiplier": 1.5,
+  "damageMultiplier": 1,
+  "xpMultiplier": 1.5,
+  "kind": "swift"
+}

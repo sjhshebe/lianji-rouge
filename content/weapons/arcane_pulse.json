@@ -1,0 +1,19 @@
+{
+  "id": "weapon_arcane_pulse",
+  "contentVersion": 1,
+  "displayNameKey": "weapon.arcane_pulse.name",
+  "base": {
+    "damage": 10,
+    "cooldownMs": 600,
+    "projectileSpeed": 0,
+    "range": 160,
+    "pierce": 0,
+    "projectileRadius": 0
+  },
+  "behavior": { "type": "aura", "radius": 160, "intervalMs": 900 },
+  "assetKeys": {
+    "icon": "icon_weapon_arcane_pulse",
+    "projectile": "projectile_pulse",
+    "sound": "sfx_pulse_ring"
+  }
+}

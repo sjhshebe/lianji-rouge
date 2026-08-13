@@ -1,0 +1,22 @@
+{
+  "id": "enemy_shooter",
+  "contentVersion": 1,
+  "displayNameKey": "enemy.shooter.name",
+  "base": {
+    "maxHp": 25,
+    "moveSpeed": 75,
+    "radius": 13,
+    "contactDamage": 6,
+    "xpValue": 7,
+    "hpScalePerExtraPlayer": 0.55
+  },
+  "behavior": {
+    "type": "shooter",
+    "preferredRange": 320,
+    "fireCooldownMs": 2200,
+    "projectileDamage": 8,
+    "projectileSpeed": 220,
+    "projectileRadius": 6
+  },
+  "assetKeys": { "sprite": "sprite_enemy_shooter" }
+}
