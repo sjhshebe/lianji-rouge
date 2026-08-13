@@ -17,12 +17,15 @@ import { createNetworkClient } from "./network.js";
 
 const h = vi.hoisted(() => {
   const fake = {
+    create: vi.fn(),
     joinById: vi.fn(),
     reconnect: vi.fn(),
   };
   class FakeRoom {
+    roomId = "ABC123";
     sessionId = "sess-1";
     reconnectionToken = "CODE:tok-1";
+    state: unknown = {};
     private stateCb: ((s: unknown) => void) | null = null;
     private errorCb: (() => void) | null = null;
     private leaveCb: (() => void) | null = null;
@@ -67,6 +70,9 @@ const h = vi.hoisted(() => {
     constructor(_endpoint: string) {
       void _endpoint;
     }
+    create(name: string, opts: unknown): unknown {
+      return fake.create(name, opts);
+    }
     joinById(code: string, opts: unknown): unknown {
       return fake.joinById(code, opts);
     }
@@ -82,6 +88,7 @@ vi.mock("colyseus.js", () => ({ Client: h.FakeClient }));
 describe("网络层重连（M1-08）", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
+    h.fake.create.mockReset();
     h.fake.joinById.mockReset();
     h.fake.reconnect.mockReset();
   });
@@ -98,13 +105,158 @@ describe("网络层重连（M1-08）", () => {
     bridge.on("net:connected", connected);
 
     const net = createNetworkClient({ bridge });
-    await net.join("ABC123", "seat-token");
+    await net.join("abc123", "seat-token");
 
+    expect(h.fake.joinById).toHaveBeenCalledWith("ABC123", { seatToken: "seat-token" });
     expect(connected).toHaveBeenCalledWith({ sessionId: "sess-1" });
     expect(loadReconnectState()).toEqual({
       roomCode: "ABC123",
       userId: "",
       reconnectionToken: "CODE:tok-1",
+    });
+  });
+
+  it("join 在首个 ROOM_STATE 到达前不会读取空 reflected Schema", async () => {
+    const room = new h.FakeRoom();
+    room.state = {};
+    h.fake.joinById.mockResolvedValue(room);
+
+    const net = createNetworkClient({ bridge: new EventBridge() });
+
+    await expect(net.join("ABC123", "seat-token")).resolves.toBeUndefined();
+  });
+
+  it("joinSolo 用 create(lobby, solo=true)，以 roomId 保存重连状态且不自动准备/开始", async () => {
+    const room = new h.FakeRoom();
+    room.roomId = "solo-room-1";
+    room.reconnectionToken = "solo-room-1:tok-1";
+    h.fake.create.mockResolvedValue(room);
+    const bridge = new EventBridge();
+    const connected = vi.fn();
+    bridge.on("net:connected", connected);
+
+    const net = createNetworkClient({ bridge });
+    await expect(net.joinSolo("独行者")).resolves.toBe("solo-room-1");
+
+    expect(h.fake.create).toHaveBeenCalledWith("lobby", { solo: true, displayName: "独行者" });
+    expect(connected).toHaveBeenCalledWith({ sessionId: "sess-1" });
+    expect(loadReconnectState()).toEqual({
+      roomCode: "solo-room-1",
+      userId: "",
+      reconnectionToken: "solo-room-1:tok-1",
+    });
+    expect(room.sent.some((message) => message.type === "lobby.set_ready")).toBe(false);
+    expect(room.sent.some((message) => message.type === "lobby.start")).toBe(false);
+  });
+
+  it("joinSolo 保存的 roomId 可用于刷新后 tryReconnect", async () => {
+    const room = new h.FakeRoom();
+    room.roomId = "solo-room-1";
+    room.reconnectionToken = "solo-room-1:tok-1";
+    h.fake.create.mockResolvedValue(room);
+    const firstNet = createNetworkClient({ bridge: new EventBridge() });
+    const roomCode = await firstNet.joinSolo();
+
+    const reconnectedRoom = new h.FakeRoom();
+    reconnectedRoom.roomId = "solo-room-1";
+    reconnectedRoom.reconnectionToken = "solo-room-1:tok-2";
+    h.fake.reconnect.mockResolvedValue(reconnectedRoom);
+    const secondNet = createNetworkClient({ bridge: new EventBridge() });
+
+    await expect(secondNet.tryReconnect(roomCode)).resolves.toBe(true);
+    expect(h.fake.reconnect).toHaveBeenCalledWith("solo-room-1:tok-1");
+    expect(loadReconnectState()?.roomCode).toBe("solo-room-1");
+    expect(loadReconnectState()?.reconnectionToken).toBe("solo-room-1:tok-2");
+  });
+
+  it("Schema 状态变化广播大厅摘要，并可发送角色选择", async () => {
+    const room = new h.FakeRoom();
+    h.fake.joinById.mockResolvedValue(room);
+    const bridge = new EventBridge();
+    const lobbyState = vi.fn();
+    bridge.on("net:lobby_state", lobbyState);
+    const net = createNetworkClient({ bridge });
+    await net.join("abc123", "seat-token");
+
+    const playerEntries = [
+      [
+        "sess-1",
+        {
+          userId: "user-1",
+          displayName: "星星",
+          ready: true,
+          connected: true,
+          characterId: "ranger",
+          weaponId: "weapon_crossbow",
+          x: 10,
+          y: 20,
+          lastProcessedSeq: 2,
+          hp: 100,
+          maxHp: 100,
+          level: 1,
+          exp: 0,
+          xpToNext: 10,
+          kills: 0,
+        },
+      ],
+      [
+        "sess-2",
+        {
+          userId: "user-2",
+          displayName: "月亮",
+          ready: false,
+          connected: false,
+          characterId: "guardian",
+          weaponId: "weapon_crossbow",
+          x: 30,
+          y: 40,
+          lastProcessedSeq: 0,
+          hp: 120,
+          maxHp: 120,
+          level: 1,
+          exp: 0,
+          xpToNext: 10,
+          kills: 0,
+        },
+      ],
+    ] as const;
+    const players = new Map<string, (typeof playerEntries)[number][1]>(playerEntries);
+    room.triggerState({
+      code: "ABC123",
+      phase: "LOBBY",
+      hostId: "sess-1",
+      players,
+      enemies: new Map(),
+      projectiles: new Map(),
+    });
+
+    expect(lobbyState).toHaveBeenCalledWith({
+      code: "ABC123",
+      phase: "LOBBY",
+      hostId: "sess-1",
+      localSessionId: "sess-1",
+      players: [
+        {
+          sessionId: "sess-1",
+          displayName: "星星",
+          ready: true,
+          connected: true,
+          characterId: "ranger",
+        },
+        {
+          sessionId: "sess-2",
+          displayName: "月亮",
+          ready: false,
+          connected: false,
+          characterId: "guardian",
+        },
+      ],
+    });
+
+    net.selectCharacter("guardian");
+    expect(room.sent).toContainEqual({
+      type: "lobby.select_character",
+      payload: { characterId: "guardian" },
     });
   });
 
@@ -383,6 +535,26 @@ describe("网络层 M3 技能/交互/地图（M3-01）", () => {
     });
     expect(mapLoaded).toHaveBeenCalledWith({
       obstacles: [{ id: "ob_0", x: 320, y: 140, width: 60, height: 220 }],
+    });
+    void net;
+  });
+
+  it("收到稳定 game.error 时广播给大厅 UI", async () => {
+    const room = new h.FakeRoom();
+    h.fake.joinById.mockResolvedValue(room);
+    const bridge = new EventBridge();
+    const commandError = vi.fn();
+    bridge.on("net:command_error", commandError);
+    const net = createNetworkClient({ bridge });
+    await net.join("ABC123", "seat-token");
+
+    room.triggerMessageByType("game.error", {
+      code: "INVALID_REQUEST",
+      message: "请求参数无效",
+    });
+    expect(commandError).toHaveBeenCalledWith({
+      code: "INVALID_REQUEST",
+      message: "请求参数无效",
     });
     void net;
   });

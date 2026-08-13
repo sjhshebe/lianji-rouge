@@ -869,6 +869,38 @@ describe("WorldSimulation M3 倒地救援", () => {
     expect(p1.revivingBy).toBeNull();
     expect(p1.downed).toBe(true);
   });
+
+  it("单人自救：单人倒地按 E 救起 35% 生命 + 2s 无敌，每局一次（文档 3.5）", () => {
+    const world = createM3World();
+    world.addPlayer("s1", { x: 640, y: 360 });
+    const p = world.getPlayer("s1")!;
+    p.hp = 0;
+    p.downed = true;
+    expect(world.selfRevive("s1")).toBe(true);
+    expect(p.downed).toBe(false);
+    expect(p.hp).toBe(Math.round((p.maxHp * 35) / 100));
+    expect(p.invincibleMs).toBeGreaterThan(0);
+    expect(p.selfReviveUsed).toBe(true);
+    // 第二次倒地后自救已使用，不再生效
+    p.hp = 0;
+    p.downed = true;
+    expect(world.selfRevive("s1")).toBe(false);
+    expect(p.downed).toBe(true);
+  });
+
+  it("单人自救：多人房间或非倒地玩家不生效", () => {
+    const world = createM3World({ maxPlayers: 2 });
+    world.addPlayer("s1", { x: 640, y: 360 });
+    world.addPlayer("s2", { x: 660, y: 360 });
+    const p1 = world.getPlayer("s1")!;
+    // 非倒地
+    expect(world.selfRevive("s1")).toBe(false);
+    // 倒地但房间不止一人（多人由队友救援）
+    p1.hp = 0;
+    p1.downed = true;
+    expect(world.selfRevive("s1")).toBe(false);
+    expect(p1.downed).toBe(true);
+  });
 });
 
 describe("WorldSimulation M3 Boss", () => {

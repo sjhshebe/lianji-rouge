@@ -121,6 +121,8 @@ export interface WorldPlayer {
   reviveProgressMs: number;
   /** 救起累计次数（结算统计，M3）。 */
   revivesGiven: number;
+  /** 单人自救是否已使用（文档 3.5：每局一次，单人模式）。 */
+  selfReviveUsed: boolean;
 }
 
 /** 服务端权威敌人。 */
@@ -198,6 +200,8 @@ export interface WorldSimulationOptions {
   /** 内容配置（M3：角色/武器/敌人/词缀/Boss/难度/救援/局长）。 */
   content?: {
     character: CharacterConfig;
+    /** Selectable character pool; character remains the default spawn config. */
+    characters?: CharacterConfig[];
     weapon: WeaponConfig;
     enemy: EnemyConfig;
     /** 敌人类型池（M3：多敌人类型，spawnEnemyOfType 按 id 解析）。 */
@@ -254,6 +258,8 @@ export interface WorldSimulation {
   startRevive(healerId: string, targetId: string): boolean;
   /** M3：取消救援。 */
   cancelRevive(healerId: string, targetId: string): void;
+  /** 单人自救（文档 3.5：单人模式允许每局一次自救，便于独立测试）。 */
+  selfRevive(sessionId: string): boolean;
 }
 
 /** 敌人数量硬上限（文档 12.1：普通/精英敌人约 150，M3 起由局长配置指定）。 */
@@ -331,6 +337,9 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
   const registerContent = (): void => {
     if (content?.character) {
       characters.set(content.character.id, content.character);
+    }
+    for (const character of content?.characters ?? []) {
+      characters.set(character.id, character);
     }
     if (content?.weapon) {
       weapons.set(content.weapon.id, content.weapon);
@@ -447,6 +456,7 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
       revivingBy: null,
       reviveProgressMs: 0,
       revivesGiven: 0,
+      selfReviveUsed: false,
     };
     players.set(sessionId, player);
     return player;
@@ -1352,6 +1362,31 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
     }
   };
 
+  /**
+   * 单人自救（文档 3.5：单人模式允许每局一次自救，便于独立测试）。
+   * 仅当房间只有 1 名玩家、该玩家倒地且未使用过自救时生效；
+   * 救起后恢复 35% 生命并获 2 秒无敌（与队友救援规则一致，文档 3.8）。
+   */
+  const selfRevive = (sessionId: string): boolean => {
+    if (players.size !== 1) {
+      return false;
+    }
+    const player = players.get(sessionId);
+    if (!player || !player.downed || player.selfReviveUsed) {
+      return false;
+    }
+    const healPercent = rescue?.healPercent ?? 35;
+    const invincible = rescue?.invincibleMs ?? 2000;
+    player.hp = Math.max(1, Math.round((player.maxHp * healPercent) / 100));
+    player.downed = false;
+    player.invincibleMs = invincible;
+    player.revivingBy = null;
+    player.reviveProgressMs = 0;
+    player.selfReviveUsed = true;
+    player.revivesGiven += 1;
+    return true;
+  };
+
   /** 推进救援进度（step 中调用）：救援者必须保持近距离。 */
   const tickRevives = (events: CombatEvent[]): void => {
     for (const target of players.values()) {
@@ -1775,5 +1810,6 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
     triggerActiveSkill,
     startRevive,
     cancelRevive,
+    selfRevive,
   };
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ERROR_CODES } from "../errors.js";
+import { RoomPhaseSchema } from "./rest.js";
 import {
   AxisValueSchema,
   CharacterIdSchema,
@@ -78,12 +79,22 @@ export const ServerPongMessageSchema = z
 
 // ---------- 服务端 → 客户端 ----------
 
-/** room.notice：玩家加入、离开、房主变更、准备变化。 */
+/** room.notice：大厅成员、阶段及对局连接状态变化。 */
 export const RoomNoticeMessageSchema = z
   .object({
-    type: z.enum(["player_joined", "player_left", "host_changed", "player_ready", "phase_changed"]),
+    type: z.enum([
+      "player_joined",
+      "player_left",
+      "host_changed",
+      "player_ready",
+      "phase_changed",
+      "player_disconnected",
+      "player_reconnected",
+      "player_self_revived",
+    ]),
     playerId: PlayerIdSchema.optional(),
     displayName: DisplayNameSchema.optional(),
+    phase: RoomPhaseSchema.optional(),
   })
   .strict();
 
@@ -92,6 +103,8 @@ export const GameStartedMessageSchema = z
   .object({
     seed: NonNegativeIntSchema,
     serverTickRate: z.number().int().positive(),
+    /** Remaining run duration in milliseconds; optional for older servers. */
+    durationMs: NonNegativeIntSchema.optional(),
     players: z
       .array(
         z

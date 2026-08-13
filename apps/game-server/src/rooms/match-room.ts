@@ -5,6 +5,7 @@ import {
   InputFrameSchema,
   UpgradeChooseMessageSchema,
 } from "@roguelink/protocol";
+import { errorMessage, isErrorCode, type ErrorCode } from "@roguelink/protocol";
 import { VALIDATED_CONTENT, getCharacter, getEnemy, getWeapon } from "@roguelink/content-schema";
 import { LobbyLogic, LobbyLogicError } from "./lobby-logic.ts";
 import { EnemySchema, MatchRoomState, PlayerSchema, ProjectileSchema } from "./schema.ts";
@@ -25,6 +26,8 @@ export interface MatchRoomConfig {
   idleTimeoutMs?: number;
   /** 房间最大玩家数，默认 4（文档 2.1：2-4 人）。 */
   maxPlayers?: number;
+  /** Formal room-code rooms must not be selected by public join/joinOrCreate. */
+  privateRoom?: boolean;
   /** 对局持久化存储（M4-01：结算写入 runs/reward_grants）。默认内存实现。 */
   runStore?: RunStore;
 }
@@ -124,6 +127,9 @@ export class MatchRoom extends Room<MatchRoomSchema> {
     }
     this.seatRegistry = options.seatRegistry;
     this.maxClients = options.maxPlayers ?? 4;
+    if (options.privateRoom) {
+      void this.setPrivate();
+    }
     this.runStore = options.runStore ?? new InMemoryRunStore();
 
     this.logic = new LobbyLogic({
@@ -142,6 +148,7 @@ export class MatchRoom extends Room<MatchRoomSchema> {
       seed: this.seed,
       content: {
         character,
+        characters: VALIDATED_CONTENT.characters,
         weapon,
         enemy,
         enemies: VALIDATED_CONTENT.enemies,
@@ -161,14 +168,47 @@ export class MatchRoom extends Room<MatchRoomSchema> {
     this.startIdleTimer();
 
     this.onMessage("lobby.set_ready", (client, message: { ready?: unknown }) => {
-      this.safeRun(client, () => this.logic.setReady(client.sessionId, message.ready === true));
+      this.safeRun(client, () => {
+        this.logic.setReady(client.sessionId, message.ready === true);
+        const player = this.logic.getPlayer(client.sessionId);
+        const schema = this.state.players.get(client.sessionId);
+        if (player && schema) {
+          schema.ready = player.ready;
+        }
+      });
     });
     this.onMessage("lobby.select_character", (client, message: { characterId?: unknown }) => {
       this.safeRun(client, () => {
         if (typeof message.characterId !== "string") {
           throw new LobbyLogicError("INVALID_REQUEST");
         }
-        this.logic.selectCharacter(client.sessionId, message.characterId);
+        const character = getCharacter(message.characterId);
+        if (!character) {
+          throw new LobbyLogicError("INVALID_REQUEST");
+        }
+        this.logic.selectCharacter(client.sessionId, character.id);
+
+        const lobbyPlayer = this.logic.getPlayer(client.sessionId);
+        const schema = this.state.players.get(client.sessionId);
+        const worldPlayer = this.world.getPlayer(client.sessionId);
+        if (lobbyPlayer && schema) {
+          schema.characterId = lobbyPlayer.characterId;
+        }
+        if (worldPlayer) {
+          // Character selection happens before loading, so reset the untouched
+          // combat baseline to the selected character's authoritative stats.
+          const maxHp = character.base.maxHp * (1 + (character.passive?.maxHpPercent ?? 0) / 100);
+          worldPlayer.characterId = character.id;
+          worldPlayer.radius = character.base.radius;
+          worldPlayer.maxHp = maxHp;
+          worldPlayer.hp = maxHp;
+          if (schema) {
+            schema.maxHp = maxHp;
+            schema.hp = maxHp;
+            schema.radius = worldPlayer.radius;
+            schema.activeCooldownMaxMs = character.active?.cooldownMs ?? 0;
+          }
+        }
       });
     });
     this.onMessage("lobby.start", (client) => {
@@ -181,6 +221,12 @@ export class MatchRoom extends Room<MatchRoomSchema> {
       this.safeRun(client, () => {
         if (typeof message.contentVersion !== "number") {
           throw new LobbyLogicError("INVALID_REQUEST");
+        }
+        if ((this.logic.currentPhase as string) === "IN_GAME") {
+          // A refreshed renderer requests the replay only after its assets are ready.
+          this.logic.markLoaded(client.sessionId);
+          this.sendGameStarted(client);
+          return;
         }
         this.logic.markLoaded(client.sessionId);
         if (this.logic.currentPhase === "IN_GAME") {
@@ -241,6 +287,11 @@ export class MatchRoom extends Room<MatchRoomSchema> {
         }
         const healerId = client.sessionId;
         const healer = this.world.getPlayer(healerId);
+        // 单人模式自救（文档 3.5）：房间只有 1 名玩家且倒地时按 E 自救
+        if (this.world.selfRevive(healerId)) {
+          this.broadcast("room.notice", { type: "player_self_revived", playerId: healerId });
+          return;
+        }
         // targetId 为自身或任意 id：就近救援最近倒地队友
         if (healer && !healer.downed) {
           const downed = [...this.world.players.values()].find(
@@ -325,6 +376,10 @@ export class MatchRoom extends Room<MatchRoomSchema> {
     });
     if (empty) {
       this.disconnect();
+    } else if (this.logic.currentPhase === "LOADING" && this.logic.allLoaded) {
+      // A player closing the page while loading must not strand everyone else.
+      this.logic.advanceLoadedPlayers();
+      this.transitionTo("IN_GAME");
     }
   }
 
@@ -417,7 +472,7 @@ export class MatchRoom extends Room<MatchRoomSchema> {
   }
 
   /** 启动固定步模拟循环（20 Tick/s，文档 6.3）。 */
-  private startSimulation(): void {
+  private startSimulation(announce = true): void {
     if (this.disposed || this.simulationRunning) {
       return;
     }
@@ -427,10 +482,29 @@ export class MatchRoom extends Room<MatchRoomSchema> {
       this.runStartedAtMs = Date.now();
     }
     // 对局开始广播：初始参数 + 局长时长（M3-02 客户端倒计时）+ M3 半随机地图障碍（文档 3.9 记录 seed）
-    this.broadcast("game.started", {
+    if (announce) {
+      this.broadcastGameStarted();
+    }
+    // Colyseus 的 setSimulationInterval 回调收到真实流逝 deltaTime（ms）；
+    // 交给固定步进器做累积与追帧上限（文档 6.3 防事件循环卡顿后无限追帧）。
+    this.setSimulationInterval((deltaTimeMs) => {
+      this.fixedTimestep.accumulate(deltaTimeMs, () => this.simulationTick());
+    }, 50);
+  }
+
+  /** Build a replayable start payload; reconnecting clients receive only the remaining duration. */
+  private gameStartedPayload(): {
+    seed: number;
+    serverTickRate: number;
+    durationMs: number;
+    players: Array<{ playerId: string; characterId: string; colorIndex: number }>;
+    obstacles: Array<{ id: string; x: number; y: number; width: number; height: number }>;
+  } {
+    const elapsedMs = this.runStartAt > 0 ? Math.max(0, Date.now() - this.runStartAt) : 0;
+    return {
       seed: this.seed,
       serverTickRate: 20,
-      durationMs: VALIDATED_CONTENT.run.durationMs,
+      durationMs: Math.max(0, MatchRoom.RUN_DURATION_MS - elapsedMs),
       players: [...this.state.players.values()].map((p) => ({
         playerId: p.userId,
         characterId: p.characterId,
@@ -443,12 +517,15 @@ export class MatchRoom extends Room<MatchRoomSchema> {
         width: ob.width,
         height: ob.height,
       })),
-    });
-    // Colyseus 的 setSimulationInterval 回调收到真实流逝 deltaTime（ms）；
-    // 交给固定步进器做累积与追帧上限（文档 6.3 防事件循环卡顿后无限追帧）。
-    this.setSimulationInterval((deltaTimeMs) => {
-      this.fixedTimestep.accumulate(deltaTimeMs, () => this.simulationTick());
-    }, 50);
+    };
+  }
+
+  private broadcastGameStarted(): void {
+    this.broadcast("game.started", this.gameStartedPayload());
+  }
+
+  private sendGameStarted(client: Client): void {
+    client.send("game.started", this.gameStartedPayload());
   }
 
   /** 单帧权威模拟：推进移动与战斗，把权威状态同步到 Schema 并广播战斗事件。 */
@@ -838,8 +915,8 @@ export class MatchRoom extends Room<MatchRoomSchema> {
   /** 有玩家重连后：取消宽限期定时器并恢复模拟（任务卡 M1-08）。 */
   private resumeSimulationIfNeeded(): void {
     this.clearAllDisconnectedTimer();
-    if (this.logic.currentPhase === "IN_GAME" && !this.disposed) {
-      this.startSimulation();
+    if (this.logic.currentPhase === "IN_GAME" && !this.disposed && !this.simulationRunning) {
+      this.startSimulation(false);
     }
   }
 
@@ -872,7 +949,10 @@ export class MatchRoom extends Room<MatchRoomSchema> {
       fn();
     } catch (err) {
       if (err instanceof LobbyLogicError) {
-        client.send("game.error", { code: err.code, message: "" });
+        // `NOT_HOST` is an internal authorization detail, not a public protocol
+        // code. Collapse it to the stable invalid-request branch at the wire.
+        const code: ErrorCode = isErrorCode(err.code) ? err.code : "INVALID_REQUEST";
+        client.send("game.error", { code, message: errorMessage(code) });
       } else {
         console.error("[match] handler error", err);
       }

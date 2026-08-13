@@ -26,6 +26,17 @@ describe("LobbyLogic 大厅核心逻辑", () => {
     logic.join("s2", { userId: "u2", displayName: "B" });
     expect(logic.hostId).toBe("s1");
     expect(logic.playerCount).toBe(2);
+    expect(logic.getPlayer("s1")?.characterId).toBe("ranger");
+  });
+
+  it("大厅选角保留角色并只允许已加入玩家在 LOBBY 修改", () => {
+    const logic = createLogic();
+    logic.join("s1", { userId: "u1", displayName: "A" });
+    logic.selectCharacter("s1", "guardian");
+    expect(logic.getPlayer("s1")?.characterId).toBe("guardian");
+    expect(() => logic.selectCharacter("missing", "ranger")).toThrowError(
+      new LobbyLogicError("INVALID_REQUEST"),
+    );
   });
 
   it("满员后拒绝加入", () => {
@@ -119,6 +130,19 @@ describe("LobbyLogic 大厅核心逻辑", () => {
     logic.markLoaded("s1");
     expect(logic.currentPhase).toBe("IN_GAME");
     logic.markLoaded("s1");
+    expect(logic.currentPhase).toBe("IN_GAME");
+  });
+
+  it("LOADING 阶段玩家离开后，已加载的剩余玩家可以推进", () => {
+    const logic = createLogic();
+    joinAll(logic, 2);
+    logic.setReady("s1", true);
+    logic.setReady("s2", true);
+    logic.start("s1");
+    logic.markLoaded("s1");
+    logic.leave("s2");
+    expect(logic.allLoaded).toBe(true);
+    logic.advanceLoadedPlayers();
     expect(logic.currentPhase).toBe("IN_GAME");
   });
 
