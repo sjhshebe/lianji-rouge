@@ -28,10 +28,10 @@ if [ -n "$matched" ]; then
   exit 1
 fi
 
-# 检查 .env 密钥文件是否被 git 跟踪（排除合法模板 .env.example）
+# 检查 .env 密钥文件是否被 git 跟踪（排除合法模板：.env.example、.env.production.example 等 *.example）
 if git ls-files 2>/dev/null \
   | grep -E '(^|/)\.env(\.|$)' \
-  | grep -vE '(^|/)\.env\.example$' \
+  | grep -vE '(^|/)\.env[^/]*\.example$' \
   | grep -q .; then
   echo "错误：.env 密钥文件被 git 跟踪，禁止提交密钥文件（使用 .env.example 模板）" >&2
   exit 1
