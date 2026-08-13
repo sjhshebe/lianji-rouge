@@ -2,10 +2,13 @@ import { matchMaker, Server } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { MatchRoom } from "./rooms/match-room.ts";
 import type { SeatRegistry } from "./rooms/seat-registry.ts";
+import type { RunStore } from "./rooms/run-store.ts";
 
 export interface GameServerDeps {
   seatRegistry: SeatRegistry;
   idleTimeoutMs?: number;
+  /** M4-01 对局持久化存储（传入则房间结算写入数据库；缺省内存实现）。 */
+  runStore?: RunStore;
 }
 
 export interface GameServerHandle {
@@ -33,6 +36,7 @@ export function createGameServer(deps: GameServerDeps): GameServerHandle {
       maxPlayers: input.maxPlayers,
       seatRegistry: deps.seatRegistry,
       idleTimeoutMs: deps.idleTimeoutMs,
+      runStore: deps.runStore,
     });
   };
 

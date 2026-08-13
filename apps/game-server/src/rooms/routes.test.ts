@@ -18,6 +18,7 @@ describe("房间 REST API", () => {
     store = new InMemoryAuthStore();
     seatRegistry = new SeatRegistry();
     const app = createApp({
+      rateLimiter: null,
       auth: {
         store,
         cookieName: COOKIE_NAME,

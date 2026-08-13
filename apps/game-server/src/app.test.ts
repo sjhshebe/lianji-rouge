@@ -8,7 +8,7 @@ describe("createApp 健康检查端点", () => {
   let baseUrl: string;
 
   beforeAll(async () => {
-    const app = createApp();
+    const app = createApp({ rateLimiter: null });
     server = createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address() as AddressInfo;
@@ -65,5 +65,18 @@ describe("createApp 健康检查端点", () => {
   it("响应不泄露 x-powered-by 头", async () => {
     const res = await fetch(`${baseUrl}/health/live`);
     expect(res.headers.get("x-powered-by")).toBeNull();
+  });
+
+  it("安全响应头：CSP / X-Frame / nosniff（文档 11.1）", async () => {
+    const res = await fetch(`${baseUrl}/health/live`);
+    expect(res.headers.get("content-security-policy")).toContain("default-src 'self'");
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+  });
+
+  it("HSTS：本地 http 请求不下发（生产 HTTPS 才启用）", async () => {
+    const res = await fetch(`${baseUrl}/health/live`);
+    expect(res.headers.get("strict-transport-security")).toBeNull();
   });
 });

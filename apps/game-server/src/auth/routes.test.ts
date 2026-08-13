@@ -10,6 +10,7 @@ const COOKIE_NAME = "roguelink_session";
 function buildApp() {
   const store = new InMemoryAuthStore();
   const app = createApp({
+    rateLimiter: null,
     auth: {
       store,
       cookieName: COOKIE_NAME,

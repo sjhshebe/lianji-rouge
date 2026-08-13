@@ -1,6 +1,7 @@
 // Prisma Schema — 最小数据模型（开发文档 8.1）。
-// M1-03 只建游客身份与会话所需的最小表；profiles/unlocks/runs 等由 M4-01 扩展。
-// 约定：实时房间状态不入库；只存令牌哈希，不存原始令牌。
+// M1-03 只建游客身份与会话所需的最小表；M4-01 扩展 profiles/unlocks/runs/run_players/reward_grants。
+// 约定：实时房间状态不入库；只存令牌哈希，不存原始令牌；
+//       结算奖励幂等（grant_key），重试结算依靠唯一键返回已有结果（文档 8.2）。
 
 generator client {
   provider = "prisma-client-js"
@@ -16,6 +17,18 @@ enum UserType {
   ACCOUNT
 }
 
+enum RunOutcome {
+  VICTORY
+  DEFEAT
+  ABANDONED
+}
+
+enum RunStatus {
+  PENDING // 结算已提交，等待持久化
+  COMPLETED // 已写入 runs/run_players/reward_grants
+  FAILED // 数据库写入失败，待重试
+}
+
 model User {
   id          String     @id @default(uuid()) @db.Uuid
   type        UserType   @default(GUEST)
@@ -23,6 +36,9 @@ model User {
   createdAt   DateTime   @default(now()) @map("created_at")
   lastSeenAt  DateTime   @default(now()) @map("last_seen_at")
   sessions    Session[]
+  profile     Profile?
+  unlocks     Unlock[]
+  runs        RunPlayer[]
 
   @@map("users")
 }
@@ -38,4 +54,79 @@ model Session {
 
   @@index([userId])
   @@map("sessions")
+}
+
+/// 玩家档案（文档 8.1）：货币与进度版本。
+model Profile {
+  userId             String   @id @map("user_id") @db.Uuid
+  currency           Int      @default(0)
+  progressionVersion Int      @default(1) @map("progression_version")
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at")
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+/// 内容解锁（文档 8.1）：用户 + 类型 + 键 唯一。
+model Unlock {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  unlockType String   @map("unlock_type")
+  unlockKey  String   @map("unlock_key")
+  unlockedAt DateTime @default(now()) @map("unlocked_at")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, unlockType, unlockKey])
+  @@index([userId])
+  @@map("unlocks")
+}
+
+/// 对局记录（文档 8.1）：种子/难度/结果/版本/时间。
+model Run {
+  id             String     @id @default(uuid()) @db.Uuid
+  seed           Int        @default(1)
+  difficulty     String     @default("normal")
+  status         RunStatus  @default(PENDING)
+  outcome        RunOutcome
+  buildVersion   String     @map("build_version")
+  contentVersion Int        @map("content_version")
+  startedAt      DateTime   @map("started_at")
+  endedAt        DateTime?  @map("ended_at")
+  retries        Int        @default(0)
+  players        RunPlayer[]
+  grants         RewardGrant[]
+
+  @@map("runs")
+}
+
+/// 对局玩家明细（文档 8.1）：角色、统计与奖励 JSONB；run+user 唯一。
+model RunPlayer {
+  id          String   @id @default(uuid()) @db.Uuid
+  runId       String   @map("run_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  characterId String   @map("character_id")
+  stats       Json     @default("{}")
+  rewards     Json     @default("{}")
+  run         Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, userId])
+  @@index([userId])
+  @@map("run_players")
+}
+
+/// 奖励发放记录（文档 8.1/8.2）：user+grant_key 唯一，幂等防重复发放。
+model RewardGrant {
+  id         String   @id @default(uuid()) @db.Uuid
+  runId      String   @map("run_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  grantKey   String   @map("grant_key")
+  rewardType String   @map("reward_type")
+  amount     Int      @default(0)
+  grantedAt  DateTime @default(now()) @map("granted_at")
+  run        Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, grantKey])
+  @@index([runId])
+  @@map("reward_grants")
 }
