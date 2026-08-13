@@ -94,7 +94,13 @@ export function GamePage({ bridge }: { bridge: EventBridge }): JSX.Element {
       <GameCanvas bridge={bridge} />
       <HUD bridge={bridge} />
       <LatencyBadge bridge={bridge} />
-      <UpgradeModal bridge={bridge} net={netRef.current} />
+      {/* 回调每次读取最新 netRef（net 在 effect 中才赋值，直接传 netRef.current 恒为 null） */}
+      <UpgradeModal
+        bridge={bridge}
+        chooseUpgrade={(commandId, optionId) => {
+          netRef.current?.chooseUpgrade(commandId, optionId);
+        }}
+      />
       <ResultOverlay bridge={bridge} />
       {netError && (
         <div

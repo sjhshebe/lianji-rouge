@@ -97,7 +97,7 @@ export interface WorldPlayer {
   damageTaken: number;
   /** 已拥有升级（upgradeId → 等级）。 */
   upgrades: ReadonlyMap<string, number>;
-  /** 待选升级（非空表示该玩家等待三选一，暂停移动与攻击）。 */
+  /** 待选升级（非空表示该玩家等待三选一，不暂停移动/攻击）。 */
   pendingUpgrade: PendingUpgrade | null;
   /** 主动技能剩余冷却（ms，M3）。 */
   activeCooldownMs: number;
@@ -1326,7 +1326,7 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
     if (!target.downed || target.revivingBy) {
       return false;
     }
-    if (healer.downed || healer.pendingUpgrade) {
+    if (healer.downed) {
       return false;
     }
     const distance = Math.hypot(
@@ -1557,10 +1557,10 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
     // 玩家状态计时（冷却/护盾/冲刺/无敌）
     tickPlayerStatuses();
 
-    // 1. 玩家移动 + 开火（等待升级选择或倒地的玩家暂停）
+    // 1. 玩家移动 + 开火（倒地玩家暂停；升级不暂停——升级期间仍可移动/攻击）
     for (const player of players.values()) {
-      if (player.pendingUpgrade || player.downed) {
-        continue; // 仅暂停该玩家，不影响其他人
+      if (player.downed) {
+        continue; // 仅暂停倒地玩家
       }
       const input = player.currentInput;
       if (input) {

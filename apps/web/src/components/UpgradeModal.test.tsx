@@ -3,15 +3,17 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventBridge } from "../bridge/event-bridge.js";
-import type { NetworkClient } from "../net/network.js";
 import { UpgradeModal } from "./UpgradeModal.js";
 
-function renderModal(bridge: EventBridge, net?: { chooseUpgrade: (c: string, o: string) => void }) {
+function renderModal(
+  bridge: EventBridge,
+  chooseUpgrade: (c: string, o: string) => void = () => undefined,
+) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
   act(() => {
-    root.render(<UpgradeModal bridge={bridge} net={(net as unknown as NetworkClient) ?? null} />);
+    root.render(<UpgradeModal bridge={bridge} chooseUpgrade={chooseUpgrade} />);
   });
   return { container, root };
 }
@@ -51,7 +53,7 @@ describe("UpgradeModal（M2-02）", () => {
   it("点击选项发送 upgrade.choose（commandId 非空）", () => {
     const bridge = new EventBridge();
     const chooseUpgrade = vi.fn();
-    const { container, root } = renderModal(bridge, { chooseUpgrade });
+    const { container, root } = renderModal(bridge, chooseUpgrade);
 
     act(() => {
       bridge.emit("player:upgrade_options", {
@@ -73,7 +75,7 @@ describe("UpgradeModal（M2-02）", () => {
   it("按 1/2/3 快捷键选择对应选项", () => {
     const bridge = new EventBridge();
     const chooseUpgrade = vi.fn();
-    const { root } = renderModal(bridge, { chooseUpgrade });
+    const { root } = renderModal(bridge, chooseUpgrade);
 
     act(() => {
       bridge.emit("player:upgrade_options", {
