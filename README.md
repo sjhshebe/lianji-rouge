@@ -2,8 +2,8 @@
 
 2D 俯视角多人合作网页肉鸽游戏（MVP 开发中）。技术栈：TypeScript、Phaser、React、Colyseus、PostgreSQL，pnpm workspace 单仓库管理。
 
-> 当前阶段：**M1-05 完成 — Phaser 空地图与 React/Phaser 事件桥**（渲染层与 UI 层边界打通，浏览器端到端验证通过）。
-> 详细设计与决策见 `docs/网页联机肉鸽游戏_初步开发文档.md` 与 `docs/decisions/`。
+> 当前阶段：**M3-03 入口与多人大厅流程已实现**（主菜单、权威单人房间、私人房间大厅、双语与设置已接入）；下一步是数据库环境下的双浏览器联调与 Playwright 视口验收。
+> 详细设计见根目录 [`网页联机肉鸽游戏_初步开发文档.md`](./网页联机肉鸽游戏_初步开发文档.md)，协议与架构决策见 `docs/protocol.md` 和 `docs/decisions/`。
 
 ## 环境要求
 
@@ -64,20 +64,21 @@ pnpm dev                     # Web(http://localhost:5173) + Server 在宿主机�
 
 ```text
 apps/
-├── web/                   # React + Vite 客户端（Phaser 后续引入）
-└── game-server/           # Express 服务端（Colyseus 后续引入）
+├── web/                   # React + Vite + Phaser 客户端
+└── game-server/           # Express + Colyseus 权威游戏服务
 packages/
-├── protocol/              # 消息类型、错误码、Zod Schema（M1-02 填充）
-├── movement/              # 共享运动数学（后续填充）
-└── content-schema/        # 内容配置定义（后续填充）
+├── protocol/              # 消息类型、稳定错误码与 Zod Schema
+├── movement/              # 客户端/服务端共享运动数学
+└── content-schema/        # 角色、武器、敌人和升级等内容 Schema
 content/                   # 经 Schema 校验的 JSON 内容配置
 assets/                    # raw（原始）/ processed（发布）素材与 ATTRIBUTION.md
-infra/                     # 部署与运维配置（M4 填充）
-tests/                     # e2e / load 测试目录（后续填充）
+infra/                     # 部署与运维配置
+tests/                     # e2e / load 测试目录
+网页联机肉鸽游戏_初步开发文档.md  # 产品、技术与阶段验收的需求真相来源
 docs/
-├── 网页联机肉鸽游戏_初步开发文档.md
+├── protocol.md            # 网络协议说明
 ├── decisions/             # ADR
-└── assets/ASSET_LEDGER.csv  # 素材登记表
+└── assets/                # 素材登记表与第三方声明
 scripts/ci/                # CI 检查脚本（密钥、素材登记）
 ```
 
@@ -90,9 +91,10 @@ scripts/ci/                # CI 检查脚本（密钥、素材登记）
 - 服务端权威：坐标、伤害、随机、掉落、奖励、胜负均由服务端判定；
 - 密钥只经环境变量注入，`.env` 禁止提交。
 
-## 已知限制（M1-01 验收时点）
+## 当前开发重点与已知限制
 
-- 尚未接入 Phaser、Colyseus、Zod、Prisma、Pino（由 M1-02 起各任务卡引入）；
-- `/health/ready` 目前无实际检查项，接入数据库后补充；
-- 未配置生产镜像与 Caddy（M4 阶段）；
-- 素材登记表为空（尚未引入任何素材）。
+- 根地址已使用完整主菜单，提供开始游戏、单人游戏、多人游戏、加入房间、设置和中文/English 切换；邀请链接只预填房间码，不自动加入；
+- 单人游戏使用服务端权威单人房间；多人先进入大厅，由玩家主动选角和准备，并在全员准备后由房主手动开始；
+- 正式多人创建/加入依赖 `DATABASE_URL` 与 PostgreSQL；尚需在数据库环境完成双浏览器、断线恢复和移动/宽屏视口的端到端验收；
+- 正式掉落物/拾取、局外货币与解锁 UI 尚未完成；M3-03 的 Boss 施法预警、阶段文字提示和完整局验收能力已保留；
+- 生产数据库迁移、正式域名部署、跨网完整通关和容量压测仍需在对应环境验收。

@@ -11,6 +11,7 @@ import {
   InputFrameSchema,
   LobbySetReadyMessageSchema,
   LobbyStartMessageSchema,
+  RoomNoticeMessageSchema,
   ServerNoticeMessageSchema,
   ServerPongMessageSchema,
   SessionReplacedMessageSchema,
@@ -69,6 +70,30 @@ describe("各消息 Schema", () => {
     expect(LobbyStartMessageSchema.safeParse({ any: 1 }).success).toBe(false);
   });
 
+  it("room.notice：覆盖大厅、阶段及断线/自救通知", () => {
+    const notices = [
+      { type: "player_joined", playerId: "p1", displayName: "守卫" },
+      { type: "player_left", playerId: "p1" },
+      { type: "host_changed", playerId: "p2" },
+      { type: "player_ready", playerId: "p1" },
+      { type: "phase_changed", phase: "IN_GAME" },
+      { type: "player_disconnected", playerId: "p1" },
+      { type: "player_reconnected", playerId: "p1" },
+      { type: "player_self_revived", playerId: "p1" },
+    ] as const;
+
+    for (const notice of notices) {
+      expect(RoomNoticeMessageSchema.safeParse(notice).success).toBe(true);
+    }
+    expect(
+      RoomNoticeMessageSchema.safeParse({ type: "phase_changed", phase: "BROKEN" }).success,
+    ).toBe(false);
+    expect(RoomNoticeMessageSchema.safeParse({ type: "unknown" }).success).toBe(false);
+    expect(
+      RoomNoticeMessageSchema.safeParse({ type: "player_disconnected", extra: true }).success,
+    ).toBe(false);
+  });
+
   it("upgrade.choose：commandId 幂等 + 未知字段拒绝", () => {
     expect(
       UpgradeChooseMessageSchema.safeParse({ commandId: "cmd_1", optionId: "opt_2" }).success,
@@ -100,7 +125,12 @@ describe("各消息 Schema", () => {
       colorIndex: i,
     }));
     expect(
-      GameStartedMessageSchema.safeParse({ seed: 42, serverTickRate: 20, players }).success,
+      GameStartedMessageSchema.safeParse({
+        seed: 42,
+        serverTickRate: 20,
+        durationMs: 1_080_000,
+        players,
+      }).success,
     ).toBe(true);
     expect(
       GameStartedMessageSchema.safeParse({

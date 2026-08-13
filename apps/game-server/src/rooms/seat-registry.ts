@@ -8,6 +8,8 @@ export interface Seat {
   userId: string;
   displayName: string;
   used: boolean;
+  /** Unused reservations expire so abandoned joins cannot fill a room forever. */
+  expiresAt: number;
 }
 
 /** 房间注册信息（REST 层与房间实例共享，单进程内存存储）。 */
@@ -21,6 +23,7 @@ export interface RoomRegistration {
 
 const MAX_PLAYERS_MIN = 2;
 const MAX_PLAYERS_MAX = 4;
+const SEAT_RESERVATION_TTL_MS = 60_000;
 
 export function generateSeatToken(): string {
   return randomBytes(24).toString("base64url");
@@ -71,6 +74,7 @@ export class SeatRegistry {
     if (room.phase !== "LOBBY") {
       throw new SeatRegistryError("GAME_ALREADY_STARTED");
     }
+    this.pruneExpiredSeats(room);
     if (room.seats.length >= room.maxPlayers) {
       throw new SeatRegistryError("ROOM_FULL");
     }
@@ -82,6 +86,7 @@ export class SeatRegistry {
       userId: input.userId,
       displayName: input.displayName,
       used: false,
+      expiresAt: Date.now() + SEAT_RESERVATION_TTL_MS,
     };
     room.seats.push(seat);
     return seat;
@@ -93,21 +98,25 @@ export class SeatRegistry {
     if (!room) {
       return undefined;
     }
+    this.pruneExpiredSeats(room);
     const seat = room.seats.find((s) => s.token === token);
-    if (!seat || seat.used) {
+    if (!seat || seat.used || seat.expiresAt <= Date.now()) {
       return undefined;
     }
     seat.used = true;
     return seat;
   }
 
-  /** 释放座位（玩家离开时归还，允许重连重新预订）。 */
+  /** Release the active record; the player may request a fresh one if they return. */
   releaseSeat(code: string, token: string): void {
     const room = this.rooms.get(code);
-    const seat = room?.seats.find((s) => s.token === token);
-    if (seat) {
-      seat.used = false;
+    if (room) {
+      room.seats = room.seats.filter((seat) => seat.token !== token);
     }
+  }
+
+  private pruneExpiredSeats(room: RoomRegistration, now = Date.now()): void {
+    room.seats = room.seats.filter((seat) => seat.used || seat.expiresAt > now);
   }
 
   setPhase(code: string, phase: RoomPhase): void {

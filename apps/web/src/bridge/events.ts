@@ -50,6 +50,21 @@ export interface PlayerSnapshot {
   radius: number;
 }
 
+/** React 大厅界面需要的权威房间摘要。 */
+export interface LobbyState {
+  code: string;
+  phase: "LOBBY" | "LOADING" | "IN_GAME" | "SETTLING" | "CLOSED";
+  hostId: string;
+  localSessionId: string;
+  players: Array<{
+    sessionId: string;
+    displayName: string;
+    ready: boolean;
+    connected: boolean;
+    characterId: string;
+  }>;
+}
+
 /** 全部事件映射：事件名 → 载荷类型。新增事件必须在此登记，保证两端类型一致。 */
 export interface BridgeEvents {
   /** Phaser 世界场景就绪（首次 create 完成）。 */
@@ -135,6 +150,10 @@ export interface BridgeEvents {
   "net:reconnected": { sessionId: string };
   /** React → Phaser：本地到服务器的往返延迟（毫秒，延迟探测）。 */
   "net:latency": { latencyMs: number };
+  /** 网络层 → React：大厅权威状态（每次 Colyseus Schema 状态变化时更新）。 */
+  "net:lobby_state": LobbyState;
+  /** 网络层 → React：服务端拒绝了一条大厅/游戏命令。 */
+  "net:command_error": { code: string; message: string };
   /** React → Phaser：服务端通知本玩家进行升级三选一（权威选项在快照中）。 */
   "net:upgrade_offer": Record<string, never>;
   /** React → Phaser：战斗表现事件（M3-02 game-feel：伤害数字/震动/预警；非权威事实）。 */

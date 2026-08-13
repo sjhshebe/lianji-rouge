@@ -158,6 +158,7 @@ export class WorldScene extends Phaser.Scene {
   private damageNumbers = true;
   private lastCombatEventId = "";
   private fxClock = 0;
+  private readonly unsubscribers: Array<() => void> = [];
 
   constructor(bridge: EventBridge) {
     super({ key: WorldScene.KEY });
@@ -179,6 +180,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this);
+    this.events.once(Phaser.Scenes.Events.DESTROY, this.shutdown, this);
     // 世界容器：所有实体加入，震动仅移动容器（视觉反馈，不影响实体坐标）
     this.worldFx = this.add.container(0, 0);
 
@@ -238,57 +241,73 @@ export class WorldScene extends Phaser.Scene {
     });
 
     // 订阅网络事件（卸载由场景生命周期清理）
-    this.bridge.on("net:connected", (payload) => {
-      this.connected = true;
-      this.localSessionId = payload.sessionId;
-    });
-    this.bridge.on("net:disconnected", () => {
-      this.connected = false;
-      this.reconnecting = false;
-      this.localSessionId = null;
-    });
-    this.bridge.on("net:reconnecting", () => {
-      this.connected = false;
-      this.reconnecting = true;
-    });
-    this.bridge.on("net:reconnected", (payload) => {
-      this.connected = true;
-      this.reconnecting = false;
-      this.localSessionId = payload.sessionId;
-    });
-    this.bridge.on("net:snapshot", (snapshot) => {
-      this.applySnapshot(snapshot);
-    });
+    this.unsubscribers.push(
+      this.bridge.on("net:connected", (payload) => {
+        this.connected = true;
+        this.localSessionId = payload.sessionId;
+      }),
+    );
+    this.unsubscribers.push(
+      this.bridge.on("net:disconnected", () => {
+        this.connected = false;
+        this.reconnecting = false;
+        this.localSessionId = null;
+      }),
+    );
+    this.unsubscribers.push(
+      this.bridge.on("net:reconnecting", () => {
+        this.connected = false;
+        this.reconnecting = true;
+      }),
+    );
+    this.unsubscribers.push(
+      this.bridge.on("net:reconnected", (payload) => {
+        this.connected = true;
+        this.reconnecting = false;
+        this.localSessionId = payload.sessionId;
+      }),
+    );
+    this.unsubscribers.push(
+      this.bridge.on("net:snapshot", (snapshot) => {
+        this.applySnapshot(snapshot);
+      }),
+    );
     // M3-02 game-feel：战斗表现事件（非权威事实）
-    this.bridge.on("net:combat_event", (event) => {
-      this.handleCombatEvent(event);
-    });
+    this.unsubscribers.push(
+      this.bridge.on("net:combat_event", (event) => {
+        this.handleCombatEvent(event);
+      }),
+    );
     // M3-02 可访问性：降低震动 / 关闭伤害数字
-    this.bridge.on("fx:settings", (settings) => {
-      this.trauma.enabled = settings.screenShake;
-      this.damageNumbers = settings.damageNumbers;
-    });
+    this.unsubscribers.push(
+      this.bridge.on("fx:settings", (settings) => {
+        this.trauma.enabled = settings.screenShake;
+        this.damageNumbers = settings.damageNumbers;
+      }),
+    );
 
     // M3 半随机地图障碍（种子驱动，服务端 game.started 下发）
-    this.bridge.on("game:map_loaded", ({ obstacles }) => {
-      // 清理旧障碍
-      for (const [, rect] of this.obstacles) {
-        rect.destroy();
-      }
-      this.obstacles.clear();
-      for (const ob of obstacles) {
-        const rect = this.add.rectangle(
-          ob.x + ob.width / 2,
-          ob.y + ob.height / 2,
-          ob.width,
-          ob.height,
-          0x3d4a63,
-        );
-        rect.setStrokeStyle(2, 0x5a6b8c);
-        this.worldFx.add(rect);
-        this.obstacles.set(ob.id, rect);
-      }
-    });
+    this.unsubscribers.push(
+      this.bridge.on("game:map_loaded", ({ obstacles }) => {
+        // 清理旧障碍
+        for (const [, rect] of this.obstacles) {
+          rect.destroy();
+        }
+        this.obstacles.clear();
+        for (const ob of obstacles) {
+          const rect = this.add.rectangle(
+            ob.x + ob.width / 2,
+            ob.y + ob.height / 2,
+            ob.width,
+            ob.height,
+            0x3d4a63,
+          );
+          rect.setStrokeStyle(2, 0x5a6b8c);
+          this.worldFx.add(rect);
+          this.obstacles.set(ob.id, rect);
+        }
+      }),
+    );
 
     // M3 主动技能（Space）与交互/救援（E）
     const keyboard = this.input.keyboard;
@@ -303,6 +322,14 @@ export class WorldScene extends Phaser.Scene {
 
     // 场景就绪通知
     this.bridge.emit("world:ready", { width: WORLD_WIDTH, height: WORLD_HEIGHT });
+  }
+
+  shutdown(): void {
+    for (const unsubscribe of this.unsubscribers.splice(0)) {
+      unsubscribe();
+    }
+    this.input.removeAllListeners();
+    this.input.keyboard?.removeAllListeners();
   }
 
   update(_time: number, delta: number): void {

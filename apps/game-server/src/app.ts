@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express, {
   Router,
   type Express,
@@ -190,9 +191,12 @@ export function createMatchmakingRouter(seatRegistry: SeatRegistry): Router {
     // joinById 的 roomName 参数即房间码；路由层校验并消费座位凭证（onAuth 无法获得 roomId）。
     // 座位身份由服务端注入到 options（覆盖客户端同名字段），静态 onAuth 据此返回 auth，
     // 客户端无法伪造（座位校验先于注入）。
+    const requestBody = (req.body ?? {}) as Record<string, unknown>;
+    // Rebuild matchmaker options from trusted server values. Passing the request body
+    // through would let callers override room identity, storage, timers, or visibility.
+    let body: Record<string, unknown> = {};
     if (method === "joinById") {
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      const seatToken = body.seatToken;
+      const seatToken = requestBody.seatToken;
       const seat =
         typeof seatToken === "string"
           ? seatRegistry.consumeSeat(roomName.toUpperCase(), seatToken)
@@ -203,7 +207,43 @@ export function createMatchmakingRouter(seatRegistry: SeatRegistry): Router {
         });
         return;
       }
-      body._seatAuth = { userId: seat.userId, displayName: seat.displayName };
+      body = { _seatAuth: { userId: seat.userId, displayName: seat.displayName } };
+    } else if (method === "create") {
+      // 单人测试快捷流程（文档 3.5 单人模式）：body.solo=true 时注入匿名游客身份与单人房间配置，
+      // 无需登录/座位凭证即可直接开局（本地预览与独立测试用）。
+      if (requestBody.solo === true) {
+        const displayName =
+          typeof requestBody.displayName === "string" &&
+          requestBody.displayName.trim().length > 0 &&
+          requestBody.displayName.trim().length <= 20 &&
+          // eslint-disable-next-line no-control-regex -- validate the display-name protocol boundary
+          !/[\u0000-\u001f\u007f]/.test(requestBody.displayName)
+            ? requestBody.displayName.trim()
+            : "测试玩家";
+        body._seatAuth = {
+          userId: `solo-${randomUUID()}`,
+          displayName,
+        };
+        body.seatRegistry = seatRegistry;
+        body.maxPlayers = 1;
+        body.privateRoom = true;
+      }
+    } else if (requestBody.solo === true) {
+      res.status(400).json({
+        error: { code: "INVALID_REQUEST", message: "solo mode only supports create" },
+      });
+      return;
+    } else if (method === "reconnect") {
+      if (
+        typeof requestBody.reconnectionToken !== "string" ||
+        requestBody.reconnectionToken.length === 0
+      ) {
+        res.status(400).json({
+          error: { code: "INVALID_REQUEST", message: "reconnection token required" },
+        });
+        return;
+      }
+      body = { reconnectionToken: requestBody.reconnectionToken };
     }
     try {
       const fn = matchMaker[method as MatchmakeMethod] as (
@@ -211,7 +251,7 @@ export function createMatchmakingRouter(seatRegistry: SeatRegistry): Router {
         options: unknown,
         ctx: unknown,
       ) => Promise<{ name: string; roomId: string; sessionId: string; processId: string }>;
-      const result = await fn(roomName, req.body ?? {}, {
+      const result = await fn(roomName, body, {
         token: undefined,
         headers: req.headers,
         ip: req.ip,

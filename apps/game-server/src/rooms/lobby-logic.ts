@@ -6,6 +6,8 @@ export interface PlayerInfo {
   displayName: string;
   ready: boolean;
   connected: boolean;
+  /** 大厅阶段所选角色；默认由内容包的首个角色决定。 */
+  characterId: string;
 }
 
 export class LobbyLogicError extends Error {
@@ -101,6 +103,7 @@ export class LobbyLogic {
       displayName: input.displayName,
       ready: false,
       connected: true,
+      characterId: "ranger",
     };
     this.playersMap.set(sessionId, player);
     if (this.host === null) {
@@ -135,6 +138,11 @@ export class LobbyLogic {
     this.touch();
   }
 
+  /** 返回大厅中指定玩家的当前信息，供 Room Schema 做权威状态同步。 */
+  getPlayer(sessionId: string): PlayerInfo | undefined {
+    return this.playersMap.get(sessionId);
+  }
+
   /** 选择角色（仅 LOBBY，characterId 校验由协议层完成）。 */
   selectCharacter(sessionId: string, characterId: string): void {
     this.ensureActive();
@@ -145,7 +153,8 @@ export class LobbyLogic {
     if (this.phase !== "LOBBY") {
       throw new LobbyLogicError("GAME_ALREADY_STARTED");
     }
-    void characterId; // 角色内容校验由 content-schema（后续任务卡）承担
+    // 角色内容校验由 content-schema/Room handler 承担；LobbyLogic 只负责阶段与身份。
+    player.characterId = characterId;
     this.touch();
   }
 
@@ -181,6 +190,17 @@ export class LobbyLogic {
       assertTransition(this.phase, "IN_GAME");
       this.phase = "IN_GAME";
     }
+    this.touch();
+  }
+
+  /** Re-evaluate LOADING after a player leaves; remaining loaded players may advance. */
+  advanceLoadedPlayers(): void {
+    this.ensureActive();
+    if (this.phase !== "LOADING" || !this.allLoaded) {
+      throw new LobbyLogicError("INVALID_REQUEST");
+    }
+    assertTransition(this.phase, "IN_GAME");
+    this.phase = "IN_GAME";
     this.touch();
   }
 

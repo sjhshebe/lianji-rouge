@@ -33,6 +33,7 @@ export function createGameServer(deps: GameServerDeps): GameServerHandle {
   }): Promise<void> => {
     await matchMaker.createRoom("lobby", {
       code: input.code,
+      privateRoom: true,
       maxPlayers: input.maxPlayers,
       seatRegistry: deps.seatRegistry,
       idleTimeoutMs: deps.idleTimeoutMs,

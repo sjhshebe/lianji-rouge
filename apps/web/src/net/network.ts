@@ -29,6 +29,8 @@ export interface NetworkClientOptions {
 export interface NetworkClient {
   /** 加入房间（正式流程：房间码 + 座位凭证）。 */
   join(code: string, seatToken: string): Promise<void>;
+  /** 创建并加入单人权威房间。返回服务端分配的房间码（Colyseus roomId）。 */
+  joinSolo(displayName?: string): Promise<string>;
   /** 用 sessionStorage 中的令牌重连（页面刷新/重进后调用）。成功返回 true。 */
   tryReconnect(code: string): Promise<boolean>;
   /** 发送输入帧。 */
@@ -42,6 +44,8 @@ export interface NetworkClient {
   }): void;
   /** 大厅流程：准备。 */
   setReady(ready: boolean): void;
+  /** 大厅流程：选择角色。 */
+  selectCharacter(characterId: string): void;
   /** M2-02：选择升级（commandId 幂等）。 */
   chooseUpgrade(commandId: string, optionId: string): void;
   /** M3：触发主动技能（Space）。 */
@@ -67,7 +71,10 @@ const PING_INTERVAL_MS = 2000;
 const MAX_VALID_LATENCY_MS = 10_000;
 
 export function createNetworkClient(options: NetworkClientOptions): NetworkClient {
-  const { bridge, endpoint = "http://localhost:3000" } = options;
+  const {
+    bridge,
+    endpoint = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000",
+  } = options;
   let client: Client | null = null;
   let room: Room | null = null;
   let sessionId: string | null = null;
@@ -95,7 +102,12 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
   };
 
   const subscribeRoom = (r: Room): void => {
-    r.onStateChange((state) => {
+    const emitState = (state: typeof r.state): void => {
+      // Colyseus exposes a truthy reflected Schema before the first ROOM_STATE arrives.
+      // Ignore that empty shell until collection fields have been initialized.
+      if (!state?.players || typeof state.players.get !== "function") {
+        return;
+      }
       // 提取本人 userId（重连状态与日志用）
       const me = state.players.get(r.sessionId);
       if (me && typeof me.userId === "string" && me.userId !== currentUserId) {
@@ -190,6 +202,26 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
           });
         },
       );
+      bridge.emit("net:lobby_state", {
+        code:
+          typeof state.code === "string" && state.code.length > 0 ? state.code : currentRoomCode,
+        phase:
+          state.phase === "LOADING" ||
+          state.phase === "IN_GAME" ||
+          state.phase === "SETTLING" ||
+          state.phase === "CLOSED"
+            ? state.phase
+            : "LOBBY",
+        hostId: typeof state.hostId === "string" ? state.hostId : "",
+        localSessionId: r.sessionId,
+        players: players.map((player) => ({
+          sessionId: player.sessionId,
+          displayName: player.displayName,
+          ready: state.players.get(player.sessionId)?.ready ?? false,
+          connected: player.connected,
+          characterId: player.characterId,
+        })),
+      });
       const enemies: Array<{
         id: string;
         typeId: string;
@@ -268,7 +300,13 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
       if (typeof (state as { waveIndex?: unknown }).waveIndex === "number") {
         bridge.emit("net:phase", { index: (state as { waveIndex: number }).waveIndex });
       }
-    });
+    };
+    r.onStateChange(emitState);
+    // The initial Schema can already be available when join/create resolves. Emitting it
+    // here prevents the room lobby from waiting forever for a later patch.
+    if (r.state?.players && typeof r.state.players.get === "function") {
+      emitState(r.state);
+    }
 
     // 延迟探测（server.pong）：用客户端时间戳计算 RTT
     r.onMessage("server.pong", (message: unknown) => {
@@ -289,6 +327,21 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
     // M2-02 升级通知：客户端收到后从下一帧 Schema 快照读取 pendingUpgradeOptions
     r.onMessage("game.upgrade_offer", () => {
       bridge.emit("net:upgrade_offer", {});
+    });
+
+    // Stable server error codes drive localized UI. The natural-language message is
+    // retained only as a fallback for codes introduced by a newer server.
+    r.onMessage("game.error", (message: unknown) => {
+      if (typeof message !== "object" || message === null) {
+        return;
+      }
+      const { code, message: detail } = message as { code?: unknown; message?: unknown };
+      if (typeof code === "string") {
+        bridge.emit("net:command_error", {
+          code,
+          message: typeof detail === "string" ? detail : "",
+        });
+      }
     });
 
     // M3 对局开始：接收半随机地图障碍（种子驱动，客户端渲染）+ 局长时长（M3-02 倒计时）
@@ -499,7 +552,7 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
     currentRoomCode = code.toUpperCase();
     const c = new Client(endpoint);
     client = c;
-    const r = await c.joinById(code, { seatToken });
+    const r = await c.joinById(currentRoomCode, { seatToken });
     room = r;
     sessionId = r.sessionId;
     subscribeRoom(r);
@@ -508,11 +561,32 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
     bridge.emit("net:connected", { sessionId: r.sessionId });
   };
 
+  const joinSolo = async (displayName?: string): Promise<string> => {
+    resetReconnect();
+    manualLeave = false;
+    const c = new Client(endpoint);
+    client = c;
+    const r = await c.create("lobby", {
+      solo: true,
+      ...(displayName?.trim() ? { displayName: displayName.trim().slice(0, 20) } : {}),
+    });
+    room = r;
+    sessionId = r.sessionId;
+    // 快捷房间没有公开邀请码，roomId 是稳定的重连匹配键。
+    currentRoomCode = r.roomId;
+    currentUserId = "";
+    subscribeRoom(r);
+    persistReconnectState();
+    startPingLoop();
+    bridge.emit("net:connected", { sessionId: r.sessionId });
+    return r.roomId;
+  };
+
   const tryReconnect = async (code: string): Promise<boolean> => {
     resetReconnect();
     manualLeave = false;
     const stored = loadReconnectState();
-    if (!stored || stored.roomCode !== code.toUpperCase()) {
+    if (!stored || stored.roomCode.toUpperCase() !== code.toUpperCase()) {
       return false;
     }
     try {
@@ -551,6 +625,10 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
     room?.send("lobby.set_ready", { ready });
   };
 
+  const selectCharacter = (characterId: string): void => {
+    room?.send("lobby.select_character", { characterId });
+  };
+
   const chooseUpgrade = (commandId: string, optionId: string): void => {
     room?.send("upgrade.choose", { commandId, optionId });
   };
@@ -585,9 +663,11 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
 
   return {
     join,
+    joinSolo,
     tryReconnect,
     sendInput,
     setReady,
+    selectCharacter,
     chooseUpgrade,
     triggerActiveSkill,
     interact,

@@ -55,13 +55,23 @@ describe("SeatRegistry", () => {
     expect(registry.consumeSeat(room.code, "bad-token")).toBeUndefined();
   });
 
-  it("释放座位后可再次消费（重连场景）", () => {
+  it("释放座位后移除历史记录并可重新申请", () => {
     const registry = new SeatRegistry();
     const room = registry.createRoom(4);
     const seat = registry.reserveSeat(room.code, { userId: "u1", displayName: "A" });
     registry.consumeSeat(room.code, seat.token);
     registry.releaseSeat(room.code, seat.token);
-    expect(registry.consumeSeat(room.code, seat.token)?.userId).toBe("u1");
+    expect(registry.consumeSeat(room.code, seat.token)).toBeUndefined();
+    expect(registry.reserveSeat(room.code, { userId: "u1", displayName: "A" })).toBeDefined();
+  });
+
+  it("未消费的过期预约不再占用容量", () => {
+    const registry = new SeatRegistry();
+    const room = registry.createRoom(2);
+    const stale = registry.reserveSeat(room.code, { userId: "u1", displayName: "A" });
+    stale.expiresAt = Date.now() - 1;
+    registry.reserveSeat(room.code, { userId: "u2", displayName: "B" });
+    expect(() => registry.reserveSeat(room.code, { userId: "u3", displayName: "C" })).not.toThrow();
   });
 
   it("非 LOBBY 阶段申请座位返回 GAME_ALREADY_STARTED", () => {

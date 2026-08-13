@@ -132,6 +132,17 @@ describe("MatchRoom 断线重连（M1-08）", () => {
       playerId: "s1",
     });
     expect(internals(room).simulationCb).not.toBeNull();
+    expect(c1.send).not.toHaveBeenCalledWith("game.started", expect.anything());
+
+    internals(room).trigger("client.loaded", c1, { contentVersion: 1 });
+    expect(c1.send).toHaveBeenCalledWith(
+      "game.started",
+      expect.objectContaining({
+        seed: expect.any(Number),
+        durationMs: expect.any(Number),
+        obstacles: expect.any(Array),
+      }),
+    );
   });
 
   it("单个玩家断线不暂停模拟", () => {
@@ -139,6 +150,94 @@ describe("MatchRoom 断线重连（M1-08）", () => {
     room.onDrop(c1);
     // 还剩 c2 在线，模拟继续运行
     expect(internals(room).simulationCb).not.toBeNull();
+  });
+});
+
+describe("MatchRoom 大厅状态同步", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function makeLobbyRoom(): { room: MatchRoom; c1: Client } {
+    const room = new MatchRoom();
+    room.onCreate({ code: "ABC123", seatRegistry: new SeatRegistry(), maxPlayers: 2 });
+    const c1 = makeClient("s1", "u1");
+    room.onJoin(c1, {}, { userId: "u1", displayName: "P1" });
+    return { room, c1 };
+  }
+
+  it("准备操作只更新对应 Schema，不自动开始对局", () => {
+    const { room, c1 } = makeLobbyRoom();
+
+    internals(room).trigger("lobby.set_ready", c1, { ready: true });
+    expect(room.state?.phase).toBe("LOBBY");
+    expect(room.state?.players.get("s1")?.ready).toBe(true);
+
+    internals(room).trigger("lobby.set_ready", c1, { ready: false });
+    expect(room.state?.players.get("s1")?.ready).toBe(false);
+  });
+
+  it("选角操作同步 Schema 与世界玩家的角色和基础属性", () => {
+    const { room, c1 } = makeLobbyRoom();
+    const world = (
+      room as unknown as {
+        world: {
+          getPlayer(sessionId: string): {
+            characterId: string;
+            hp: number;
+            maxHp: number;
+            shieldRemaining: number;
+          };
+        };
+      }
+    ).world;
+
+    internals(room).trigger("lobby.select_character", c1, { characterId: "guardian" });
+
+    const schema = room.state?.players.get("s1");
+    const player = world.getPlayer("s1");
+    expect(schema?.characterId).toBe("guardian");
+    expect(schema?.hp).toBe(144);
+    expect(schema?.maxHp).toBe(144);
+    expect(player.characterId).toBe("guardian");
+    expect(player.hp).toBe(144);
+    expect(player.maxHp).toBe(144);
+
+    internals(room).trigger("active_skill", c1);
+    expect(player.shieldRemaining).toBe(60);
+    expect(c1.send).toHaveBeenCalledWith(
+      "game.fx",
+      expect.objectContaining({ kind: "active_skill" }),
+    );
+  });
+
+  it("未知角色不会修改大厅状态并返回稳定错误码", () => {
+    const { room, c1 } = makeLobbyRoom();
+    const schema = room.state?.players.get("s1");
+
+    internals(room).trigger("lobby.select_character", c1, { characterId: "not-a-character" });
+
+    expect(schema?.characterId).toBe("ranger");
+    expect(c1.send).toHaveBeenCalledWith("game.error", {
+      code: "INVALID_REQUEST",
+      message: "请求参数无效",
+    });
+  });
+
+  it("LOADING 时未加载玩家离开后，已加载玩家进入 IN_GAME", () => {
+    const room = new MatchRoom();
+    room.onCreate({ code: "ABC123", seatRegistry: new SeatRegistry(), maxPlayers: 2 });
+    const c1 = makeClient("s1", "u1");
+    const c2 = makeClient("s2", "u2");
+    room.onJoin(c1, {}, { userId: "u1", displayName: "P1" });
+    room.onJoin(c2, {}, { userId: "u2", displayName: "P2" });
+    internals(room).trigger("lobby.set_ready", c1, { ready: true });
+    internals(room).trigger("lobby.set_ready", c2, { ready: true });
+    internals(room).trigger("lobby.start", c1);
+    internals(room).trigger("client.loaded", c1, { contentVersion: 1 });
+
+    room.onLeave(c2);
+    expect(room.state?.phase).toBe("IN_GAME");
   });
 });
 
@@ -285,9 +384,11 @@ describe("MatchRoom 升级系统（M2-02）", () => {
           spawnEnemy(): { position: { x: number; y: number }; hp: number } | undefined;
           enemies: { size: number };
           applyInput(id: string, i: unknown): boolean;
+          resetCombatEntities(): void;
         };
       }
     ).world;
+    w.resetCombatEntities();
     const enemy = w.spawnEnemy();
     if (!enemy) {
       throw new Error("无法生成敌人");

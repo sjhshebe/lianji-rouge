@@ -9,7 +9,13 @@ import { WorldScene } from "./scenes.js";
  * 组件卸载 → 取消订阅：事件桥的订阅由 HUD 等消费组件各自清理。
  * React → Phaser：订阅 game:start，切换进入世界场景。
  */
-export function GameCanvas({ bridge }: { bridge: EventBridge }): JSX.Element {
+export function GameCanvas({
+  bridge,
+  onWorldReady,
+}: {
+  bridge: EventBridge;
+  onWorldReady?: () => void;
+}): JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -17,6 +23,8 @@ export function GameCanvas({ bridge }: { bridge: EventBridge }): JSX.Element {
     if (!el) {
       return;
     }
+    // Register before starting the scene so the initial world:ready event cannot be lost.
+    const unsubscribeReady = onWorldReady ? bridge.on("world:ready", onWorldReady) : undefined;
     const handle = createGame(bridge, { parent: el });
     // 挂载即进入世界场景（"进入演示场景"意图由 React 点击驱动；
     // 不在挂载前 emit 事件，避免事件在订阅建立前丢失的时序竞态）
@@ -26,9 +34,10 @@ export function GameCanvas({ bridge }: { bridge: EventBridge }): JSX.Element {
     });
     return () => {
       unsubscribe();
+      unsubscribeReady?.();
       handle.destroy();
     };
-  }, [bridge]);
+  }, [bridge, onWorldReady]);
 
   return (
     <div
