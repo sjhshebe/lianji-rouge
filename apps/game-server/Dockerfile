@@ -22,6 +22,8 @@ RUN pnpm install --frozen-lockfile --offline
 
 # ===== 构建层：编译 dist =====
 FROM deps AS build
+# 先构建共享库包（movement/protocol/content-schema），下游 app 的 tsc 才能解析 @roguelink/* 类型
+RUN pnpm -r --filter "./packages/**" build
 RUN pnpm --filter @roguelink/game-server build
 
 # ===== 部署层：提取该包的生产依赖（不含 devDependencies） =====

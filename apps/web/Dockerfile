@@ -15,6 +15,8 @@ RUN pnpm fetch
 COPY apps ./apps
 COPY packages ./packages
 RUN pnpm install --frozen-lockfile --offline
+# 先构建共享库包（movement/protocol/content-schema），下游 app 的 tsc 才能解析 @roguelink/* 类型
+RUN pnpm -r --filter "./packages/**" build
 RUN pnpm --filter @roguelink/web build
 
 # ===== 运行时：nginx 服务静态产物 + /api 反代 =====
