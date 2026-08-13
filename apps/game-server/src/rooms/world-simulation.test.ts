@@ -905,6 +905,31 @@ describe("WorldSimulation M3 Boss", () => {
     }
     expect(playerHit || p.hp < hpBefore).toBe(true);
   });
+
+  it("M3-03 Boss 施法预警：施法前进入 casting 状态且持续 ≥500ms（文档 4.4 可反应）", () => {
+    const world = createM3World();
+    world.addPlayer("s1", { x: 640, y: 360 });
+    const boss = world.spawnEnemyOfType("boss_overlord", { position: { x: 1000, y: 360 } });
+    expect(boss).toBeDefined();
+    // 初始 aiTimerMs=1000（> 800 预警窗口），未进入 casting
+    expect(boss!.aiState).not.toBe("casting");
+    let castingSeen = false;
+    let castingFrames = 0;
+    for (let i = 0; i < 40; i++) {
+      world.step();
+      if (boss!.aiState === "casting") {
+        castingSeen = true;
+        castingFrames += 1;
+      } else if (castingSeen) {
+        break; // 施法已执行，预警窗口结束
+      }
+    }
+    expect(castingSeen).toBe(true);
+    // 预警窗口 800ms / 50ms 每帧 = 16 帧；断言 ≥10 帧（≥500ms，满足文档 4.4）
+    expect(castingFrames).toBeGreaterThanOrEqual(10);
+    // 施法后恢复非 casting（进入冷却）
+    expect(boss!.aiState).not.toBe("casting");
+  });
 });
 
 describe("WorldSimulation M3 奥术脉冲与回旋刃", () => {

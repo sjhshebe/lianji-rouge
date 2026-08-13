@@ -73,6 +73,8 @@ export class MatchRoomState extends Schema {
   @type("string") hostId = "";
   /** 对局服务端 tick 计数（仅 IN_GAME 递增，文档 6.3）。 */
   @type("number") serverTick = 0;
+  /** M3-03 当前波次阶段索引（0 起，HUD 阶段提示，服务端权威）。 */
+  @type("number") waveIndex = 0;
   @type({ map: PlayerSchema }) players = new MapSchema<PlayerSchema>();
   // M2-01：敌人与投射物（服务端权威事实，客户端仅渲染）
   @type({ map: EnemySchema }) enemies = new MapSchema<EnemySchema>();

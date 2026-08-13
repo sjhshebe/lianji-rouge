@@ -264,6 +264,10 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
         },
       );
       bridge.emit("net:snapshot", { receivedAt: Date.now(), players, enemies, projectiles });
+      // M3-03 阶段同步（服务端权威，HUD 阶段提示）
+      if (typeof (state as { waveIndex?: unknown }).waveIndex === "number") {
+        bridge.emit("net:phase", { index: (state as { waveIndex: number }).waveIndex });
+      }
     });
 
     // 延迟探测（server.pong）：用客户端时间戳计算 RTT

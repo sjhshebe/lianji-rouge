@@ -59,6 +59,9 @@ function formatRemaining(ms: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
+/** M3-03 阶段名称（与 content run.waves 5 阶段顺序一致，服务端同步 waveIndex 驱动）。 */
+const PHASE_NAMES = ["熟悉期", "构筑期", "增压期", "成型期", "Boss 战"];
+
 /**
  * HUD（文档 5.4：HUD 属 React 层；M2-01 生命/等级/经验；M3-02 正式 HUD）。
  * 信息层级（文档 4.3）：
@@ -76,6 +79,7 @@ export function HUD({ bridge }: { bridge: EventBridge }): JSX.Element {
   const [team, setTeam] = useState<Teammate[]>([]);
   const [boss, setBoss] = useState<{ hp: number; maxHp: number } | null>(null);
   const [remainingMs, setRemainingMs] = useState<number | null>(null);
+  const [phaseIndex, setPhaseIndex] = useState<number | null>(null);
   const [fx, setFx] = useState<FxSettings>(loadFxSettings);
   const runEndsAtRef = useRef<number | null>(null);
 
@@ -116,6 +120,8 @@ export function HUD({ bridge }: { bridge: EventBridge }): JSX.Element {
         runEndsAtRef.current = Date.now() + durationMs;
         setRemainingMs(durationMs);
       }),
+      // M3-03 阶段提示（服务端权威 waveIndex）
+      bridge.on("net:phase", ({ index }) => setPhaseIndex(index)),
     ];
     // 挂载时同步一次可访问性设置（Phaser 场景可能已就绪）
     bridge.emit("fx:settings", fx);
@@ -197,11 +203,17 @@ export function HUD({ bridge }: { bridge: EventBridge }): JSX.Element {
         ))}
       </div>
 
-      {/* 中部：倒计时 + Boss 血条（文档 4.3 顶部中央） */}
+      {/* 中部：倒计时 + 阶段 + Boss 血条（文档 4.3 顶部中央） */}
       <div style={{ flex: 1, textAlign: "center" }}>
         <div data-testid="hud-timer" style={{ fontSize: 18, fontWeight: 700, color: "#ecf0f1" }}>
           {remainingMs === null ? "--:--" : formatRemaining(remainingMs)}
         </div>
+        {/* M3-03 当前阶段提示（服务端权威 waveIndex） */}
+        {phaseIndex !== null && phaseIndex >= 0 && phaseIndex < PHASE_NAMES.length && (
+          <div data-testid="hud-phase" style={{ fontSize: 12, color: "#95a5a6", marginTop: 2 }}>
+            阶段 {phaseIndex + 1}/{PHASE_NAMES.length} · {PHASE_NAMES[phaseIndex]}
+          </div>
+        )}
         {boss && (
           <div data-testid="hud-boss" style={{ marginTop: 4 }}>
             <div style={{ fontSize: 11, color: "#8e44ad", marginBottom: 2 }}>Boss</div>

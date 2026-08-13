@@ -158,6 +158,21 @@ describe("HUD", () => {
     act(() => root.unmount());
   });
 
+  it("M3-03 阶段提示：net:phase 显示当前阶段名称", () => {
+    const bridge = new EventBridge();
+    const { container, root } = renderHUD(bridge);
+
+    act(() => {
+      bridge.emit("net:phase", { index: 2 });
+    });
+    const phase = container.querySelector("[data-testid='hud-phase']");
+    expect(phase).not.toBeNull();
+    expect(phase?.textContent).toContain("阶段 3/5");
+    expect(phase?.textContent).toContain("增压期");
+
+    act(() => root.unmount());
+  });
+
   it("M3-02 Boss 血条：player:boss 显示血量百分比；无 Boss 不渲染", () => {
     const bridge = new EventBridge();
     const { container, root } = renderHUD(bridge);
@@ -234,8 +249,8 @@ describe("HUD", () => {
     const bridge = new EventBridge();
     const { container, root } = renderHUD(bridge);
 
-    // 挂载后应有 8 个订阅（scene/world:ready/position/input/combat/team/boss/run_started）
-    expect(bridge.totalListenerCount).toBe(8);
+    // 挂载后应有 9 个订阅（scene/world:ready/position/input/combat/team/boss/run_started/phase）
+    expect(bridge.totalListenerCount).toBe(9);
 
     act(() => root.unmount());
     expect(bridge.totalListenerCount).toBe(0);

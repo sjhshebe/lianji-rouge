@@ -99,6 +99,8 @@ export interface BridgeEvents {
   };
   /** React → Phaser：对局开始元信息（M3-02：局长时长倒计时）。 */
   "game:run_started": { durationMs: number; serverTickRate: number };
+  /** React → Phaser：当前波次阶段索引（M3-03：服务端权威，HUD 阶段提示）。 */
+  "net:phase": { index: number };
   /** React → Phaser：反馈可访问性设置（M3-02 game-feel：降低震动/关闭伤害数字）。 */
   "fx:settings": { screenShake: boolean; damageNumbers: boolean };
   /** React → Phaser：进入世界场景。 */

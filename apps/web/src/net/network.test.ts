@@ -514,4 +514,37 @@ describe("网络层 M3-02（战斗表现/局长时长/构筑透传）", () => {
     });
     void net;
   });
+
+  it("M3-03 state 携带 waveIndex 时广播 net:phase（HUD 阶段提示）", async () => {
+    const room = new h.FakeRoom();
+    h.fake.joinById.mockResolvedValue(room);
+    const bridge = new EventBridge();
+    const phase = vi.fn();
+    bridge.on("net:phase", phase);
+    const net = createNetworkClient({ bridge });
+    await net.join("ABC123", "seat-token");
+
+    room.triggerState({
+      waveIndex: 4,
+      players: new Map(),
+      enemies: new Map(),
+      projectiles: new Map(),
+    });
+    expect(phase).toHaveBeenCalledWith({ index: 4 });
+    void net;
+  });
+
+  it("M3-03 state 无 waveIndex 时不广播 net:phase（向后兼容）", async () => {
+    const room = new h.FakeRoom();
+    h.fake.joinById.mockResolvedValue(room);
+    const bridge = new EventBridge();
+    const phase = vi.fn();
+    bridge.on("net:phase", phase);
+    const net = createNetworkClient({ bridge });
+    await net.join("ABC123", "seat-token");
+
+    room.triggerState({ players: new Map(), enemies: new Map(), projectiles: new Map() });
+    expect(phase).not.toHaveBeenCalled();
+    void net;
+  });
 });
