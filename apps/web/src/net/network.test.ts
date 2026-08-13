@@ -387,3 +387,131 @@ describe("网络层 M3 技能/交互/地图（M3-01）", () => {
     void net;
   });
 });
+
+describe("网络层 M3-02（战斗表现/局长时长/构筑透传）", () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    h.fake.joinById.mockReset();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("收到 game.started 携带 durationMs 时广播 net:run_started（倒计时）", async () => {
+    const room = new h.FakeRoom();
+    h.fake.joinById.mockResolvedValue(room);
+    const bridge = new EventBridge();
+    const started = vi.fn();
+    bridge.on("net:run_started", started);
+    const net = createNetworkClient({ bridge });
+    await net.join("ABC123", "seat-token");
+
+    room.triggerMessageByType("game.started", {
+      seed: 1,
+      serverTickRate: 20,
+      durationMs: 1_080_000,
+      players: [],
+      obstacles: [],
+    });
+    expect(started).toHaveBeenCalledWith({ durationMs: 1_080_000, serverTickRate: 20 });
+    void net;
+  });
+
+  it("game.started 缺少 durationMs 时不广播 net:run_started（向后兼容）", async () => {
+    const room = new h.FakeRoom();
+    h.fake.joinById.mockResolvedValue(room);
+    const bridge = new EventBridge();
+    const started = vi.fn();
+    bridge.on("net:run_started", started);
+    const net = createNetworkClient({ bridge });
+    await net.join("ABC123", "seat-token");
+
+    room.triggerMessageByType("game.started", {
+      seed: 1,
+      serverTickRate: 20,
+      players: [],
+      obstacles: [],
+    });
+    expect(started).not.toHaveBeenCalled();
+    void net;
+  });
+
+  it("收到 game.combat_event 广播 net:combat_event（game-feel 表现）", async () => {
+    const room = new h.FakeRoom();
+    h.fake.joinById.mockResolvedValue(room);
+    const bridge = new EventBridge();
+    const combat = vi.fn();
+    bridge.on("net:combat_event", combat);
+    const net = createNetworkClient({ bridge });
+    await net.join("ABC123", "seat-token");
+
+    room.triggerMessageByType("game.combat_event", {
+      eventId: "tick1:a:t:hit",
+      type: "hit",
+      actorId: "a",
+      targetId: "t",
+      position: { x: 10, y: 20 },
+      damage: 12,
+    });
+    expect(combat).toHaveBeenCalledWith({
+      eventId: "tick1:a:t:hit",
+      type: "hit",
+      actorId: "a",
+      targetId: "t",
+      position: { x: 10, y: 20 },
+      damage: 12,
+    });
+    void net;
+  });
+
+  it("非法 combat_event（未知类型/缺 eventId/坏位置）不广播", async () => {
+    const room = new h.FakeRoom();
+    h.fake.joinById.mockResolvedValue(room);
+    const bridge = new EventBridge();
+    const combat = vi.fn();
+    bridge.on("net:combat_event", combat);
+    const net = createNetworkClient({ bridge });
+    await net.join("ABC123", "seat-token");
+
+    room.triggerMessageByType("game.combat_event", { type: "unknown", position: { x: 1 } });
+    room.triggerMessageByType("game.combat_event", { eventId: "e1", type: "hit" });
+    room.triggerMessageByType("game.combat_event", { eventId: "e2", type: "kill", position: null });
+    expect(combat).not.toHaveBeenCalled();
+    void net;
+  });
+
+  it("run.ended 携带 build 时透传给 net:run_ended（构筑展示）", async () => {
+    const room = new h.FakeRoom();
+    h.fake.joinById.mockResolvedValue(room);
+    const bridge = new EventBridge();
+    const ended = vi.fn();
+    bridge.on("net:run_ended", ended);
+    const net = createNetworkClient({ bridge });
+    await net.join("ABC123", "seat-token");
+
+    const build = [
+      {
+        playerId: "s1",
+        displayName: "星星",
+        characterId: "ranger",
+        weaponId: "weapon_crossbow",
+        upgrades: { up_damage: 2 },
+      },
+    ];
+    room.triggerMessageByType("run.ended", {
+      outcome: "victory",
+      durationMs: 180_000,
+      stats: { revives: 1 },
+      build,
+    });
+    expect(ended).toHaveBeenCalledWith({
+      outcome: "victory",
+      durationMs: 180_000,
+      stats: { revives: 1 },
+      build,
+    });
+    void net;
+  });
+});
