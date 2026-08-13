@@ -45,8 +45,23 @@ export class MatchRoom extends Room<MatchRoomSchema> {
   private static readonly RECONNECT_WINDOW_SECONDS = 60;
   /** 全员断线后房间最大存活时间（毫秒），与重连宽限期一致。 */
   private static readonly ALL_DISCONNECTED_TIMEOUT_MS = 60_000;
-  /** M2-03 垂直切片时长（毫秒）：3 分钟波次（文档 3.2 局长作为配置项，M3 起用 18 分钟配置）。 */
-  private static readonly RUN_DURATION_MS = VALIDATED_CONTENT.run.durationMs;
+  /** 局长时长（毫秒）：默认 18 分钟内容配置；可用 GAME_RUN_DURATION_MS 环境变量覆盖（M3-03 验收用，文档 3.2 局长作为配置项）。 */
+  private static readonly RUN_DURATION_MS =
+    Number(process.env.GAME_RUN_DURATION_MS) > 0
+      ? Number(process.env.GAME_RUN_DURATION_MS)
+      : VALIDATED_CONTENT.run.durationMs;
+  /**
+   * M3-03 阶段时间线：局长时长被 GAME_RUN_DURATION_MS 覆盖时，波次 startAtMs 按比例缩放，
+   * 保证短时验收局仍经历全部 5 阶段（精英×2→Boss）；默认 1:1 与内容配置一致。
+   */
+  private static readonly WAVES = (() => {
+    const run = VALIDATED_CONTENT.run;
+    const scale = MatchRoom.RUN_DURATION_MS / run.durationMs;
+    if (scale === 1) {
+      return run.waves;
+    }
+    return run.waves.map((w) => ({ ...w, startAtMs: Math.round(w.startAtMs * scale) }));
+  })();
   /** 波次节奏（M3 起由 run 配置驱动，保留 M2 兼容默认值）。 */
   private static readonly WAVE_ENEMY_CAP = [8, 14, 20];
   private static readonly WAVE_SPAWN_INTERVAL_TICKS = [40, 28, 18];
@@ -512,7 +527,10 @@ export class MatchRoom extends Room<MatchRoomSchema> {
    */
   private runWaveSpawning(elapsedMs: number): void {
     const run = VALIDATED_CONTENT.run;
-    const wave = [...run.waves].reverse().find((w) => elapsedMs >= w.startAtMs) ?? run.waves[0]!;
+    const wave =
+      [...MatchRoom.WAVES].reverse().find((w) => elapsedMs >= w.startAtMs) ?? MatchRoom.WAVES[0]!;
+    // M3-03 阶段同步：当前波次索引（HUD 阶段提示，服务端权威）
+    this.state.waveIndex = MatchRoom.WAVES.findIndex((w) => w === wave);
     const n = Math.max(1, this.state.players.size);
     const spawnMul = 1 + VALIDATED_CONTENT.difficulty.enemySpawnPerExtraPlayer * (n - 1);
     const effectiveCap = Math.min(run.maxEnemies, Math.round(wave.enemyCap * spawnMul));

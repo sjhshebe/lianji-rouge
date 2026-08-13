@@ -94,12 +94,15 @@ function clearTintSprite(sprite: TintableSprite): void {
   (sprite as Phaser.GameObjects.Image).clearTint();
 }
 
-/** 单个敌人渲染对象（sprite + 血条 + 预警 + 精英金框）。 */
+/** 单个敌人渲染对象（sprite + 血条 + 预警 + 精英金框 + Boss 施法圈）。 */
 interface EnemyRender {
   sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle;
   hpBar: Phaser.GameObjects.Graphics;
   warn: Phaser.GameObjects.Text;
   elite: Phaser.GameObjects.Graphics | null;
+  /** M3-03 Boss 施法预警圈（Boss 专属；施法时显示扩张红圈）。 */
+  castRing: Phaser.GameObjects.Graphics | null;
+  radius: number;
   lastHp: number;
 }
 
@@ -335,11 +338,21 @@ export class WorldScene extends Phaser.Scene {
     // M3-02 game-feel：世界容器震动（trauma 衰减驱动，平滑 sin 采样）
     const shake = this.trauma.update(delta);
     this.worldFx.setPosition(shake.x, shake.y);
-    // 危险预警闪烁（windup 敌人："!" 呼吸 + 本体红闪）
+    // 危险预警闪烁（windup 敌人 / Boss 施法："!" 呼吸 + 本体红闪 + Boss 施法圈）
     this.fxClock += delta / 1000;
     const pulse = 0.55 + 0.45 * Math.sin(this.fxClock * 14);
     for (const enemy of this.enemies.values()) {
       enemy.warn.setAlpha(pulse);
+      // M3-03 Boss 施法圈：扩张红圈（半径随相位波动，明确轮廓 ≥500ms 可反应）
+      if (enemy.castRing?.visible) {
+        const g = enemy.castRing;
+        g.clear();
+        const r = enemy.radius + 16 + 8 * Math.sin(this.fxClock * 10);
+        g.lineStyle(3, 0xff3333, 0.85);
+        g.strokeCircle(enemy.sprite.x, enemy.sprite.y, r);
+        g.lineStyle(1, 0xff8888, 0.6);
+        g.strokeCircle(enemy.sprite.x, enemy.sprite.y, r + 7);
+      }
     }
     // 投射物旋转（回旋刃/奥术脉冲）
     for (const proj of this.projectiles.values()) {
@@ -572,6 +585,7 @@ export class WorldScene extends Phaser.Scene {
         render.hpBar.destroy();
         render.warn.destroy();
         render.elite?.destroy();
+        render.castRing?.destroy();
         this.enemies.delete(id);
       }
     }
@@ -621,7 +635,15 @@ export class WorldScene extends Phaser.Scene {
           this.worldFx.add(elite);
         }
 
-        render = { sprite, hpBar, warn, elite, lastHp: e.hp };
+        // M3-03 Boss 施法预警圈（Boss 专属，施法时显示扩张红圈）
+        let castRing: Phaser.GameObjects.Graphics | null = null;
+        if (behavior === "boss") {
+          castRing = this.add.graphics();
+          castRing.setVisible(false);
+          this.worldFx.add(castRing);
+        }
+
+        render = { sprite, hpBar, warn, elite, castRing, radius: e.radius, lastHp: e.hp };
         this.enemies.set(e.id, render);
       }
       render.sprite.setPosition(e.x, e.y);
@@ -632,18 +654,25 @@ export class WorldScene extends Phaser.Scene {
         render.hpBar.clear();
       }
       render.lastHp = e.hp;
+      render.radius = e.radius;
       // 精英金框跟随
       if (render.elite) {
         render.elite.clear();
         render.elite.lineStyle(2, 0xffd700, 0.9);
         render.elite.strokeCircle(e.x, e.y, e.radius + 5);
       }
-      // 危险预警：windup 蓄力（服务端至少 800ms，满足文档 4.4 500ms 可反应）
+      // M3-03 危险预警：windup 蓄力（冲锋者）或 casting（Boss 施法前摇），
+      // 均满足文档 4.4 至少 500ms 可反应（服务端 windup=800ms、casting=800ms 窗口）。
       const windingUp = e.aiState === "windup";
-      render.warn.setVisible(windingUp);
+      const bossCasting = e.behaviorType === "boss" && e.aiState === "casting";
+      render.warn.setVisible(windingUp || bossCasting);
       render.warn.setPosition(e.x, e.y - e.radius - 20);
-      // 蓄力本体红闪（叠加在行为色上，用亮红描边示意）
-      if (windingUp) {
+      // 施法圈：显示时由 update 每帧绘制扩张红圈
+      if (render.castRing) {
+        render.castRing.setVisible(bossCasting);
+      }
+      // 预警本体红闪
+      if (windingUp || bossCasting) {
         tintFillSprite(render.sprite, 0xff4444);
       } else {
         clearTintSprite(render.sprite);

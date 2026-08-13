@@ -266,6 +266,8 @@ export const ENEMY_SPAWN_SAFE_DISTANCE = 260;
 export const ENEMY_SPAWN_EDGE_PAD = 40;
 /** 敌人接触伤害判定间隔（ms，避免每 tick 全额扣除）。 */
 const ENEMY_CONTACT_TICK_MS = 500;
+/** Boss 施法预警窗口（ms，M3-03：施法前同步 casting 状态供客户端圈示，≥500ms 可反应，文档 4.4）。 */
+export const BOSS_CAST_WINDUP_MS = 800;
 
 /** 种子随机数生成器（mulberry32，文档 6.6：权威随机禁用 Math.random）。 */
 export function createSeededRng(seed: number): () => number {
@@ -1434,12 +1436,17 @@ export function createWorldSimulation(options: WorldSimulationOptions = {}): Wor
     const hpRatio = bossEnemy.hp / bossEnemy.maxHp;
     const phase = hpRatio < 0.5 ? 2 : 1;
     bossEnemy.aiTimerMs -= 50;
+    // 施法预警（M3-03）：剩余冷却进入预警窗口时同步 casting 状态，
+    // 客户端据此圈示 Boss 即将施法（≥500ms 可反应，文档 4.4）。
+    bossEnemy.aiState =
+      bossEnemy.aiTimerMs > 0 && bossEnemy.aiTimerMs <= BOSS_CAST_WINDUP_MS ? "casting" : "idle";
     // 按阶段选择可用的招式
     const available = boss.abilities.filter((a) => a.phase <= phase);
     // 简单循环：每帧倒计时，到 0 时执行一个随机可用招式并重置冷却
     if (bossEnemy.aiTimerMs <= 0) {
       const ability = available[Math.floor(rng() * available.length)]!;
       bossEnemy.aiTimerMs = ability.cooldownMs;
+      bossEnemy.aiState = "idle";
       if (ability.kind === "sweep") {
         // 近战横扫：对玩家扇形范围伤害
         const target = findNearestPlayer(bossEnemy);

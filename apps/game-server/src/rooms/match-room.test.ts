@@ -434,6 +434,32 @@ describe("MatchRoom 波次与临时结算（M2-03）", () => {
     expect(typeof stats.kills).toBe("number");
     expect(typeof stats.playersAlive).toBe("number");
   });
+
+  it("M3-03 阶段同步：waveIndex 随局长推进变化（HUD 阶段提示）", () => {
+    const { room } = makeInGameRoom();
+    // 初始阶段 0（熟悉期）
+    tick(room);
+    expect(room.state?.waveIndex).toBe(0);
+    // 推进到构筑期（elapsed ≥ 2 分钟，18 分钟配置）
+    const internalsObj = room as unknown as { runStartAt: number };
+    internalsObj.runStartAt = Date.now() - 3 * 60_000;
+    for (let i = 0; i < 10; i++) {
+      tick(room);
+    }
+    expect(room.state?.waveIndex).toBe(1);
+    // 推进到增压期（elapsed ≥ 6 分钟，精英允许）
+    internalsObj.runStartAt = Date.now() - 7 * 60_000;
+    for (let i = 0; i < 10; i++) {
+      tick(room);
+    }
+    expect(room.state?.waveIndex).toBe(2);
+    // 推进到 Boss 战阶段（elapsed ≥ 16 分钟）
+    internalsObj.runStartAt = Date.now() - 17 * 60_000;
+    for (let i = 0; i < 10; i++) {
+      tick(room);
+    }
+    expect(room.state?.waveIndex).toBe(4);
+  });
 });
 
 describe("MatchRoom 结算持久化（M4-01，文档 8.2）", () => {
