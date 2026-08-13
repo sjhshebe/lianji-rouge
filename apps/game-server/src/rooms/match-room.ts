@@ -411,10 +411,11 @@ export class MatchRoom extends Room<MatchRoomSchema> {
     if (this.runStartedAtMs === 0) {
       this.runStartedAtMs = Date.now();
     }
-    // 对局开始广播：初始参数 + M3 半随机地图障碍（文档 3.9 记录 seed）
+    // 对局开始广播：初始参数 + 局长时长（M3-02 客户端倒计时）+ M3 半随机地图障碍（文档 3.9 记录 seed）
     this.broadcast("game.started", {
       seed: this.seed,
       serverTickRate: 20,
+      durationMs: VALIDATED_CONTENT.run.durationMs,
       players: [...this.state.players.values()].map((p) => ({
         playerId: p.userId,
         characterId: p.characterId,
@@ -468,6 +469,7 @@ export class MatchRoom extends Room<MatchRoomSchema> {
       schema.downCount = player.downCount;
       schema.shieldRemaining = Math.round(player.shieldRemaining);
       schema.activeCooldownMs = Math.round(player.activeCooldownMs);
+      schema.activeCooldownMaxMs = getCharacter(player.characterId)?.active?.cooldownMs ?? 0;
       schema.revivesGiven = player.revivesGiven;
       // M2-02 升级状态同步（MapSchema 全量对齐 + 待选选项数组）
       const ownedKeys = new Set(player.upgrades.keys());
@@ -549,22 +551,18 @@ export class MatchRoom extends Room<MatchRoomSchema> {
     this.world.spawnEnemyOfType(baseTypeId, { affixIds: picked });
   }
 
-  /** 生成 Boss（M3：Boss 区出生，近战横扫/弹幕环/召唤）。 */
+  /** 生成 Boss（M3：Boss 区出生，近战横扫/弹幕环/召唤；多人生命缩放由 world 内部处理）。 */
   private spawnBoss(): void {
     const boss = VALIDATED_CONTENT.boss;
     if (!boss) {
       return;
     }
-    const n = Math.max(1, this.state.players.size);
-    const hpMul = 1 + VALIDATED_CONTENT.difficulty.bossHpPerExtraPlayer * (n - 1);
-    // Boss 生命按多人难度缩放后生成
     this.world.spawnEnemyOfType(boss.id, {
       position: {
         x: this.world.bounds.x + this.world.bounds.width - 260,
         y: this.world.bounds.y + this.world.bounds.height / 2,
       },
     });
-    void hpMul;
   }
 
   /** 结算判定（幂等）：全员死亡 → defeat；到时存活 → victory。 */
@@ -587,15 +585,25 @@ export class MatchRoom extends Room<MatchRoomSchema> {
       damageDealt: players.reduce((sum, p) => sum + p.damageDealt, 0),
       damageTaken: players.reduce((sum, p) => sum + p.damageTaken, 0),
       levels: players.reduce((sum, p) => sum + (p.level - 1), 0),
+      // M3-02：团队救援次数（结算页合作统计，文档 4.1）
+      revives: players.reduce((sum, p) => sum + p.revivesGiven, 0),
       playersAlive: alive.length,
     };
-    // 每个玩家的击杀/伤害/构筑摘要
+    // 每个玩家的击杀/伤害/等级摘要
     for (const p of players) {
       stats[`kills_${p.sessionId}`] = p.kills;
       stats[`damage_${p.sessionId}`] = p.damageDealt;
       stats[`level_${p.sessionId}`] = p.level;
     }
-    this.broadcast("run.ended", { outcome, durationMs: elapsedMs, stats });
+    // M3-02：每玩家构筑摘要（结算页展示，文档 4.1）
+    const build = players.map((p) => ({
+      playerId: p.sessionId,
+      displayName: this.state.players.get(p.sessionId)?.displayName ?? "玩家",
+      characterId: p.characterId,
+      weaponId: p.weaponId,
+      upgrades: Object.fromEntries(p.upgrades),
+    }));
+    this.broadcast("run.ended", { outcome, durationMs: elapsedMs, stats, build });
     this.transitionTo("SETTLING");
     console.info(
       `[match] room ${this.roomId} run ended: ${outcome} after ${Math.round(elapsedMs / 1000)}s`,
@@ -685,6 +693,7 @@ export class MatchRoom extends Room<MatchRoomSchema> {
       schema.radius = enemy.radius;
       schema.behaviorType = enemy.behaviorType;
       schema.affixIds = [...enemy.affixIds];
+      schema.aiState = enemy.aiState;
     }
   }
 
@@ -702,6 +711,8 @@ export class MatchRoom extends Room<MatchRoomSchema> {
         schema = new ProjectileSchema();
         schema.id = projectile.id;
         schema.ownerId = projectile.ownerId;
+        schema.ownerType = projectile.ownerType;
+        schema.weaponId = projectile.weaponId;
         this.state.projectiles.set(projectile.id, schema);
       }
       schema.x = projectile.position.x;

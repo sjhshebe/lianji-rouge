@@ -104,6 +104,10 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
       }
       const players: Array<{
         sessionId: string;
+        displayName: string;
+        characterId: string;
+        weaponId: string;
+        connected: boolean;
         x: number;
         y: number;
         lastProcessedSeq: number;
@@ -116,11 +120,22 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
         upgrades: Record<string, number>;
         pendingUpgradeOptions: string[];
         downed: boolean;
+        downCount: number;
+        shieldRemaining: number;
+        activeCooldownMs: number;
+        activeCooldownMaxMs: number;
+        revivesGiven: number;
+        invincibleMs: number;
         radius: number;
       }> = [];
       state.players.forEach(
         (
           player: {
+            userId: string;
+            displayName: string;
+            characterId: string;
+            weaponId: string;
+            connected: boolean;
             x: number;
             y: number;
             lastProcessedSeq: number;
@@ -133,6 +148,12 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
             upgrades?: { forEach(cb: (level: number, id: string) => void): void };
             pendingUpgradeOptions?: Array<string>;
             downed?: boolean;
+            downCount?: number;
+            shieldRemaining?: number;
+            activeCooldownMs?: number;
+            activeCooldownMaxMs?: number;
+            revivesGiven?: number;
+            invincibleMs?: number;
             radius?: number;
           },
           key: string,
@@ -143,6 +164,10 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
           });
           players.push({
             sessionId: key,
+            displayName: player.displayName ?? "玩家",
+            characterId: player.characterId ?? "ranger",
+            weaponId: player.weaponId ?? "weapon_crossbow",
+            connected: player.connected ?? true,
             x: player.x,
             y: player.y,
             lastProcessedSeq: player.lastProcessedSeq,
@@ -155,6 +180,12 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
             upgrades,
             pendingUpgradeOptions: [...(player.pendingUpgradeOptions ?? [])],
             downed: player.downed ?? false,
+            downCount: player.downCount ?? 0,
+            shieldRemaining: player.shieldRemaining ?? 0,
+            activeCooldownMs: player.activeCooldownMs ?? 0,
+            activeCooldownMaxMs: player.activeCooldownMaxMs ?? 0,
+            revivesGiven: player.revivesGiven ?? 0,
+            invincibleMs: player.invincibleMs ?? 0,
             radius: player.radius ?? 16,
           });
         },
@@ -169,6 +200,7 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
         radius: number;
         behaviorType: string;
         affixIds: string[];
+        aiState: string;
       }> = [];
       state.enemies?.forEach(
         (
@@ -181,6 +213,7 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
             radius: number;
             behaviorType?: string;
             affixIds?: Array<string>;
+            aiState?: string;
           },
           key: string,
         ) => {
@@ -194,19 +227,40 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
             radius: e.radius,
             behaviorType: e.behaviorType ?? "chaser",
             affixIds: [...(e.affixIds ?? [])],
+            aiState: e.aiState ?? "",
           });
         },
       );
       const projectiles: Array<{
         id: string;
         ownerId: string;
+        ownerType: string;
+        weaponId: string;
         x: number;
         y: number;
         radius: number;
       }> = [];
       state.projectiles?.forEach(
-        (p: { ownerId: string; x: number; y: number; radius: number }, key: string) => {
-          projectiles.push({ id: key, ownerId: p.ownerId, x: p.x, y: p.y, radius: p.radius });
+        (
+          p: {
+            ownerId: string;
+            ownerType?: string;
+            weaponId?: string;
+            x: number;
+            y: number;
+            radius: number;
+          },
+          key: string,
+        ) => {
+          projectiles.push({
+            id: key,
+            ownerId: p.ownerId,
+            ownerType: p.ownerType ?? "player",
+            weaponId: p.weaponId ?? "weapon_crossbow",
+            x: p.x,
+            y: p.y,
+            radius: p.radius,
+          });
         },
       );
       bridge.emit("net:snapshot", { receivedAt: Date.now(), players, enemies, projectiles });
@@ -233,28 +287,78 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
       bridge.emit("net:upgrade_offer", {});
     });
 
-    // M3 对局开始：接收半随机地图障碍（种子驱动，客户端渲染）
+    // M3 对局开始：接收半随机地图障碍（种子驱动，客户端渲染）+ 局长时长（M3-02 倒计时）
     r.onMessage("game.started", (message: unknown) => {
       if (typeof message !== "object" || message === null) {
         return;
       }
-      const { obstacles } = message as {
+      const { obstacles, durationMs, serverTickRate } = message as {
         obstacles?: Array<{ id: string; x: number; y: number; width: number; height: number }>;
+        durationMs?: unknown;
+        serverTickRate?: unknown;
       };
       if (Array.isArray(obstacles)) {
         bridge.emit("game:map_loaded", { obstacles });
       }
+      if (
+        typeof durationMs === "number" &&
+        Number.isFinite(durationMs) &&
+        durationMs > 0 &&
+        typeof serverTickRate === "number"
+      ) {
+        bridge.emit("net:run_started", { durationMs, serverTickRate });
+      }
     });
 
-    // M2-03 临时结算（run.ended 由服务端判定，幂等只发一次）
+    // M3-02 game-feel：战斗表现事件（伤害数字/屏幕震动/危险预警；非权威事实，仅表现）
+    r.onMessage("game.combat_event", (message: unknown) => {
+      if (typeof message !== "object" || message === null) {
+        return;
+      }
+      const { eventId, type, actorId, targetId, position, damage } = message as {
+        eventId?: unknown;
+        type?: unknown;
+        actorId?: unknown;
+        targetId?: unknown;
+        position?: unknown;
+        damage?: unknown;
+      };
+      const isEventType =
+        type === "hit" ||
+        type === "kill" ||
+        type === "down" ||
+        type === "revive" ||
+        type === "player_hit";
+      // 表现事件必须有合法位置（无位置的事件无意义且会造成错位反馈）
+      const hasValidPosition =
+        typeof position === "object" &&
+        position !== null &&
+        typeof (position as { x?: unknown }).x === "number" &&
+        Number.isFinite((position as { x: number }).x) &&
+        typeof (position as { y?: unknown }).y === "number" &&
+        Number.isFinite((position as { y: number }).y);
+      if (typeof eventId === "string" && isEventType && hasValidPosition) {
+        bridge.emit("net:combat_event", {
+          eventId,
+          type,
+          actorId: typeof actorId === "string" ? actorId : undefined,
+          targetId: typeof targetId === "string" ? targetId : undefined,
+          position: position as { x: number; y: number },
+          damage: typeof damage === "number" && Number.isFinite(damage) ? damage : undefined,
+        });
+      }
+    });
+
+    // M2-03 临时结算（run.ended 由服务端判定，幂等只发一次；M3-02 增加救援统计与构筑）
     r.onMessage("run.ended", (message: unknown) => {
       if (typeof message !== "object" || message === null) {
         return;
       }
-      const { outcome, durationMs, stats } = message as {
+      const { outcome, durationMs, stats, build } = message as {
         outcome?: unknown;
         durationMs?: unknown;
         stats?: unknown;
+        build?: unknown;
       };
       if (
         (outcome === "victory" || outcome === "defeat" || outcome === "abandoned") &&
@@ -266,6 +370,7 @@ export function createNetworkClient(options: NetworkClientOptions): NetworkClien
           outcome,
           durationMs,
           stats: stats as Record<string, number>,
+          build: Array.isArray(build) ? (build as never) : undefined,
         });
       }
     });

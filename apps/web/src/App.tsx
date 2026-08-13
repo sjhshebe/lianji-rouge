@@ -1,4 +1,4 @@
-import { useRef, useState, type JSX } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 import { EventBridge } from "./bridge/event-bridge.js";
 import { LobbyPage } from "./pages/LobbyPage.js";
 import { GamePage } from "./pages/GamePage.js";
@@ -9,6 +9,9 @@ import { GamePage } from "./pages/GamePage.js";
  *
  * URL 带 `roomCode` 参数（联机邀请）时直接进入游戏页，跳过大厅按钮；
  * 无参数时展示大厅页（本地演示入口）。
+ *
+ * M3-02：结算页"再来一局"（game:restart）→ 清理房间参数并返回大厅，
+ * 由玩家重新建房开启下一局（文档 4.1 结算页：再来一局）。
  */
 export function App(): JSX.Element {
   const bridgeRef = useRef<EventBridge | null>(null);
@@ -20,6 +23,18 @@ export function App(): JSX.Element {
   const [view, setView] = useState<"lobby" | "game">(() =>
     new URLSearchParams(window.location.search).has("roomCode") ? "game" : "lobby",
   );
+
+  // 结算页"再来一局"：清理房间参数并返回大厅（view 变化时重订阅，防止被 GamePage 卸载的 clear 清掉）
+  useEffect(() => {
+    const offRestart = bridge.on("game:restart", () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("roomCode");
+      url.searchParams.delete("seatToken");
+      window.history.replaceState({}, "", url);
+      setView("lobby");
+    });
+    return offRestart;
+  }, [bridge, view]);
 
   if (view === "game") {
     return <GamePage bridge={bridge} />;

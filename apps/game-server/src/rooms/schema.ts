@@ -34,6 +34,8 @@ export class PlayerSchema extends Schema {
   @type("number") downCount = 0;
   @type("number") shieldRemaining = 0;
   @type("number") activeCooldownMs = 0;
+  /** 主动技能总冷却（ms，M3-02：客户端据此绘制冷却进度条；0=无技能）。 */
+  @type("number") activeCooldownMaxMs = 0;
   @type("number") revivesGiven = 0;
   @type("number") radius = 16;
 }
@@ -50,12 +52,16 @@ export class EnemySchema extends Schema {
   // M3：行为类型与精英词缀（客户端区分渲染）
   @type("string") behaviorType = "";
   @type(["string"]) affixIds: string[] = [];
+  /** AI 状态（M3-02：windup/charging 等，客户端危险预警，文档 4.4 至少 500ms 可反应）。 */
+  @type("string") aiState = "";
 }
 
 /** 投射物状态（M2-01，服务端权威轨迹）。 */
 export class ProjectileSchema extends Schema {
   @type("string") id = "";
   @type("string") ownerId = "";
+  @type("string") ownerType = "player";
+  @type("string") weaponId = "";
   @type("number") x = 0;
   @type("number") y = 0;
   @type("number") radius = 0;
