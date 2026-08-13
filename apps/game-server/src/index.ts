@@ -26,6 +26,7 @@ async function main(): Promise<void> {
     prisma
       ? {
           logger,
+          metrics: gameHandle.metrics,
           auth: {
             store: new PrismaAuthStore(prisma),
             cookieName: config.sessionCookieName,
@@ -43,7 +44,7 @@ async function main(): Promise<void> {
             runStore: new PrismaRunStore(prisma),
           },
         }
-      : { logger },
+      : { logger, metrics: gameHandle.metrics },
   );
 
   // Colyseus WebSocket 与 REST 共用同一 HTTP 服务（文档 6：REST 与房间同进程）

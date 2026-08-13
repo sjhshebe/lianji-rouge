@@ -36,3 +36,4 @@ Thumbs.db
 
 # 本地工具目录（含本机路径与工作记忆，不提交）
 .workbuddy/
+.e2e-results/
