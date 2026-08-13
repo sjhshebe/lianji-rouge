@@ -33,6 +33,11 @@ jobs:
       - name: 安装锁定依赖
         run: pnpm install --frozen-lockfile
 
+      # workspace 库包（movement/protocol/content-schema）需先构建生成 dist，
+      # 否则下游 apps 的 typecheck 无法解析 @roguelink/* 类型声明。
+      - name: 构建共享库包
+        run: pnpm -r --filter "./packages/**" build
+
       - name: 类型检查
         run: pnpm typecheck
 
