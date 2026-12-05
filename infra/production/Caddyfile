@@ -1,0 +1,43 @@
+# RogueLink 生产 Caddy 配置（自动 HTTPS/WSS，开发文档 14.1 拓扑）
+# DOMAIN 通过 .env.production 注入（Caddyfile 内使用 {$DOMAIN} 环境变量）。
+# Caddy 自动申请/续期 Let's Encrypt 证书；首次部署前确保 DNS 已解析到本机。
+
+{
+	# 生产：禁止非 HTTPS 明文（除 ACME 挑战自动处理）
+	auto_https disable_redirects
+}
+
+{$DOMAIN} {
+	encode gzip
+
+	# WebSocket（WSS）：Colyseus 游戏服务（Caddy 自动升级 websocket 连接）
+	handle /ws/* {
+		reverse_proxy game-server:3000
+	}
+
+	# REST API：同源 /api 反代到游戏服务
+	handle /api/* {
+		reverse_proxy game-server:3000
+	}
+
+	# 静态站点：web（nginx）
+	handle {
+		reverse_proxy web:80
+	}
+
+	# 安全响应头（开发文档 11.1；CSP 等由 web/nginx 与 API 层补充）
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Frame-Options
+	}
+
+	# WebSocket 空闲超时需大于客户端心跳间隔（客户端每 2s ping，服务器 60s 重连宽限）
+	# Caddy reverse_proxy 默认无强制空闲超时，满足要求；如遇断连可调：
+	# reverse_proxy game-server:3000 {
+	#   transport http {
+	#     read_timeout 90s
+	#   }
+	# }
+}

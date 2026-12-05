@@ -22,6 +22,7 @@ import {
 } from "./auth/rate-limit.ts";
 import type { AppLogger } from "./logger.ts";
 import type { RunStore } from "./rooms/run-store.ts";
+import type { MetricsRegistry } from "./metrics.ts";
 
 /** 健康检查项结果。后续任务卡在此追加数据库、迁移等检查。 */
 export interface HealthCheck {
@@ -65,6 +66,8 @@ export interface AppDeps {
    * 传 null 关闭限流（测试环境常用）。
    */
   rateLimiter?: MemoryRateLimiter | null;
+  /** M4-02 运行指标（暴露 /health/metrics；缺省不启用该端点）。 */
+  metrics?: MetricsRegistry;
 }
 
 /** CORS 预检允许的请求头（配合 Cookie 鉴权，见文档 11.1）。 */
@@ -156,6 +159,16 @@ export function createApp(deps: AppDeps = {}): Express {
       status: allOk ? "ok" : "not_ready",
       checks: results,
     });
+  });
+
+  // M4-02 监控：运行指标（Tick p95/事件循环/内存/连接/房间阶段/结算失败率，文档 12.2）
+  app.get("/health/metrics", (_req: Request, res: Response) => {
+    if (!deps.metrics) {
+      res.status(404).json({ error: { code: "INVALID_REQUEST", message: "metrics disabled" } });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json(deps.metrics.snapshot());
   });
 
   // 统一 JSON 404（错误码集合固定，INVALID_REQUEST 覆盖请求无效语义）

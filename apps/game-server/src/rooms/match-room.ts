@@ -25,6 +25,8 @@ import {
   type WorldInput,
 } from "./world-simulation.ts";
 import { InMemoryRunStore, type RunStore } from "./run-store.ts";
+import { performance } from "node:perf_hooks";
+import type { MetricsRegistry, RoomPhaseCounts } from "../metrics.ts";
 
 export interface MatchRoomConfig {
   /** 房间码（REST 建房时作为 Colyseus roomId）；joinOrCreate 快捷流程可为空，由 Colyseus 分配。 */
@@ -37,6 +39,8 @@ export interface MatchRoomConfig {
   privateRoom?: boolean;
   /** 对局持久化存储（M4-01：结算写入 runs/reward_grants）。默认内存实现。 */
   runStore?: RunStore;
+  /** M4-02 运行指标（Tick 耗时/结算/房间阶段；缺省不采集）。 */
+  metrics?: MetricsRegistry;
 }
 
 /** Room 泛型：state 同步给客户端，metadata 为房间配置，client 为传输层客户端类型。 */
@@ -126,6 +130,8 @@ export class MatchRoom extends Room<MatchRoomSchema> {
   private persistenceDone = false;
   /** M4-01 对局开始绝对时间（Date.now()，写 runs.started_at）。 */
   private runStartedAtMs = 0;
+  /** M4-02 运行指标（Tick 耗时/结算/房间阶段；缺省 null 不采集）。 */
+  private metrics: MetricsRegistry | null = null;
 
   override onCreate(options: MatchRoomConfig): void {
     // 房间码作为 roomId（REST 建房流程）；joinOrCreate 等无 code 的快捷流程
@@ -139,6 +145,8 @@ export class MatchRoom extends Room<MatchRoomSchema> {
       void this.setPrivate();
     }
     this.runStore = options.runStore ?? new InMemoryRunStore();
+    this.metrics = options.metrics ?? null;
+    this.metrics?.recordRoomPhase("LOBBY", 1);
 
     this.logic = new LobbyLogic({
       code: this.roomId,
@@ -449,11 +457,20 @@ export class MatchRoom extends Room<MatchRoomSchema> {
     this.stopSimulation();
     this.seatRegistry.delete(this.roomId);
     this.logic.close();
+    // M4-02 指标：房间销毁时移除当前阶段计数（CLOSED 不计入活动房间）
+    if (this.metrics && this.state.phase !== "CLOSED") {
+      this.metrics.recordRoomPhase(this.state.phase as keyof RoomPhaseCounts, -1);
+    }
   }
 
   // ---------- 私有 ----------
 
   private transitionTo(phase: "LOADING" | "IN_GAME" | "SETTLING"): void {
+    // M4-02 指标：阶段转换时更新各阶段房间计数
+    if (this.metrics) {
+      this.metrics.recordRoomPhase(this.state.phase as keyof RoomPhaseCounts, -1);
+      this.metrics.recordRoomPhase(phase, 1);
+    }
     this.state.phase = phase;
     this.seatRegistry.setPhase(this.roomId, phase);
     if (phase === "IN_GAME") {
@@ -552,6 +569,8 @@ export class MatchRoom extends Room<MatchRoomSchema> {
     if (this.disposed) {
       return;
     }
+    // M4-02 指标：记录 Tick 耗时（内存操作，不阻塞；文档 12.1 p95 < 10ms）
+    const tickStart = this.metrics ? performance.now() : 0;
     const events = this.world.step();
     this.state.serverTick += 1;
 
@@ -614,6 +633,10 @@ export class MatchRoom extends Room<MatchRoomSchema> {
 
     // M2-03 结算判定：全员倒地（团灭）或到达时长（胜利），幂等只发一次（文档 8.2）
     this.checkRunEnded(elapsedMs);
+    // M4-02 指标：上报 Tick 耗时
+    if (this.metrics) {
+      this.metrics.recordTickMs(performance.now() - tickStart);
+    }
   }
 
   /**
@@ -769,9 +792,11 @@ export class MatchRoom extends Room<MatchRoomSchema> {
         console.info(`[match] room ${this.roomId} settlement persisted`);
       }
       this.persistenceDone = true;
+      this.metrics?.recordSettlement(true);
     } catch (err) {
       // 数据库失败：房间保留待重试状态，客户端显示"结算处理中"（文档 8.2）
       console.error(`[match] room ${this.roomId} settlement persistence failed, will retry`, err);
+      this.metrics?.recordSettlement(false);
       try {
         await this.runStore.markRunFailed(this.roomId, String(err));
       } catch (markErr) {

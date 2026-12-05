@@ -1,0 +1,93 @@
+# RogueLink 生产部署（单实例，开发文档 14.1 拓扑）
+#
+# 拓扑：Caddy :443（HTTPS/WSS）→ / 静态 web（nginx）、/api/* 与 /ws/* → game-server
+#       game-server ↔ PostgreSQL（内部网络，不暴露宿主机端口）
+#
+# 用法：
+#   1. cp .env.production.example .env.production  并按需填写（DOMAIN、密钥、数据库密码）
+#   2. docker compose -f infra/production/compose.yaml --env-file .env.production up -d --build
+#   3. 验证：https://<DOMAIN>/health/live 与 /api/v1/health/ready
+#
+# 约束（开发文档 14.4）：单实例部署，不得直接置于随机负载均衡后；
+# 扩展多实例需先引入 Colyseus Redis Driver/Presence 与粘性路由。
+name: roguelink-prod
+
+services:
+  # ---- Caddy：自动 HTTPS + WSS 反代（/ → web，/api、/ws → game-server） ----
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - game-server
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/", ">", "/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ---- PostgreSQL：内部网络 + 持久卷（备份见 infra/production/backup.sh） ----
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER 必填}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必填}
+      POSTGRES_DB: ${POSTGRES_DB:-roguelink}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB:-roguelink}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---- 游戏服务（非 root、健康检查，镜像见 apps/game-server/Dockerfile） ----
+  game-server:
+    build:
+      context: ../..
+      dockerfile: apps/game-server/Dockerfile
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-roguelink}?schema=public
+      SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-roguelink_session}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://${DOMAIN}}
+      # 生产安全（开发文档 11.1）：Secure Cookie 强制开启
+      COOKIE_SECURE: "true"
+      # 生产必须使用自定义 Cookie 签名密钥（禁止默认值）
+      COOKIE_SECRET: ${COOKIE_SECRET:?COOKIE_SECRET 必填（≥32 随机字符）}
+      # 数据库迁移由部署流程执行（见 docs/deployment.md），进程不自动 migrate
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # ---- Web（nginx 静态 + /api 反代，镜像见 apps/web/Dockerfile） ----
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+    restart: unless-stopped
+    depends_on:
+      game-server:
+        condition: service_started
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
